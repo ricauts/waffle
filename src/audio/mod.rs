@@ -326,6 +326,11 @@ fn spawn_channel_stream(
 
     let process_f32 = {
         let resampler = resampler.clone();
+        let telem_raw = Arc::new(AtomicU64::new(0));
+        let telem_pcm = Arc::new(AtomicU64::new(0));
+        let telem_speech = Arc::new(AtomicU64::new(0));
+        let telem_silence = Arc::new(AtomicU64::new(0));
+        let last_telem_emit = Arc::new(AtomicU64::new(0));
         move |interleaved: &[f32], raw_bytes: u64| {
             if stopped.load(Ordering::Relaxed) || paused.load(Ordering::Relaxed) {
                 return;
@@ -389,12 +394,25 @@ fn spawn_channel_stream(
                 }
             }
 
-            let _ = audio_tx.send(AudioPipelineMessage::DspTelemetry {
-                raw_capture_bytes: raw_bytes,
-                downsampled_pcm_bytes,
-                speech_ms: speech_ms_acc,
-                silence_ms: silence_ms_acc,
-            });
+            // Batch DSP telemetry & emit at 2 Hz instead of 100 Hz so the UI stays butter-smooth
+            telem_raw.fetch_add(raw_bytes, Ordering::Relaxed);
+            telem_pcm.fetch_add(downsampled_pcm_bytes, Ordering::Relaxed);
+            telem_speech.fetch_add(speech_ms_acc, Ordering::Relaxed);
+            telem_silence.fetch_add(silence_ms_acc, Ordering::Relaxed);
+
+            let prev_t = last_telem_emit.load(Ordering::Relaxed);
+            if elapsed_ms.saturating_sub(prev_t) >= 500
+                && last_telem_emit
+                    .compare_exchange(prev_t, elapsed_ms, Ordering::Relaxed, Ordering::Relaxed)
+                    .is_ok()
+            {
+                let _ = audio_tx.send(AudioPipelineMessage::DspTelemetry {
+                    raw_capture_bytes: telem_raw.swap(0, Ordering::Relaxed),
+                    downsampled_pcm_bytes: telem_pcm.swap(0, Ordering::Relaxed),
+                    speech_ms: telem_speech.swap(0, Ordering::Relaxed),
+                    silence_ms: telem_silence.swap(0, Ordering::Relaxed),
+                });
+            }
 
             // Throttle UI meter updates to ~20 FPS
             let prev_emit = last_ui_emit.load(Ordering::Relaxed);

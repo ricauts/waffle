@@ -1,130 +1,239 @@
 #![allow(dead_code)]
-//! Pure-Rust shadcn/ui + Material UI (MUI) Component Kit & Coolors Trending Theme Engine.
+//! Pure-Rust shadcn/ui + Material UI (MUI) Component Kit & Harmonious Waffle Analogous Theme Engine.
 //!
-//! Zero React, zero Node.js, zero npm — recreates modern shadcn/ui & MUI primitives
-//! (Button, Badge/Chip, Card, Switch, Alert, StatCard, Avatar, LinearProgress, Tabs)
-//! and Coolors.co trending design tokens natively in Rust.
+//! Zero React, zero Node.js, zero npm.
+//! Color Architecture: Each palette uses a fluent 4-step analogous base gradient + 1-2 deliberate
+//! contrast accents, tuned specifically for the Waffle brand across Dark & Light surfaces.
 
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
-pub struct CoolorsPalette {
+pub struct WafflePalette {
     pub id: &'static str,
     pub name: &'static str,
     pub subtitle: &'static str,
+    /// Visual swatch preview: 3-step base gradient + 2 contrast accents
     pub swatches: [&'static str; 5],
-    // Light mode accents
-    pub primary_light: &'static str,
-    pub primary_hover_light: &'static str,
-    pub primary_soft_light: &'static str,
-    pub secondary_light: &'static str,
-    pub secondary_soft_light: &'static str,
-    pub highlight_light: &'static str,
-    pub highlight_soft_light: &'static str,
-    pub destructive_light: &'static str,
-    pub destructive_soft_light: &'static str,
-    pub ring_light: &'static str,
-    // Dark mode accents
-    pub primary_dark: &'static str,
-    pub primary_hover_dark: &'static str,
-    pub primary_soft_dark: &'static str,
-    pub secondary_dark: &'static str,
-    pub secondary_soft_dark: &'static str,
-    pub highlight_dark: &'static str,
-    pub highlight_soft_dark: &'static str,
-    pub destructive_dark: &'static str,
-    pub destructive_soft_dark: &'static str,
-    pub ring_dark: &'static str,
+
+    // Light surfaces (tinted to match the palette base so everything feels cohesive!)
+    pub l_canvas: &'static str,
+    pub l_sidebar: &'static str,
+    pub l_titlebar: &'static str,
+    pub l_surface: &'static str,
+    pub l_subtle: &'static str,
+    pub l_hover: &'static str,
+    pub l_border: &'static str,
+    pub l_border_strong: &'static str,
+    pub l_text: &'static str,
+    pub l_text_2: &'static str,
+    pub l_text_3: &'static str,
+    pub l_glass: &'static str,
+
+    // Light analogous gradient (4 harmonious steps) + 2 contrast colors
+    pub l_base_1: &'static str, // brightest ramp step
+    pub l_base_2: &'static str, // primary accent
+    pub l_base_3: &'static str, // hover / deeper accent
+    pub l_base_soft: &'static str,
+    pub l_contrast_ok: &'static str,
+    pub l_contrast_ok_soft: &'static str,
+    pub l_contrast_rec: &'static str,
+    pub l_contrast_rec_soft: &'static str,
+    pub l_ring: &'static str,
+
+    // Dark surfaces (harmonious deep base tint)
+    pub d_canvas: &'static str,
+    pub d_sidebar: &'static str,
+    pub d_titlebar: &'static str,
+    pub d_surface: &'static str,
+    pub d_subtle: &'static str,
+    pub d_hover: &'static str,
+    pub d_border: &'static str,
+    pub d_border_strong: &'static str,
+    pub d_text: &'static str,
+    pub d_text_2: &'static str,
+    pub d_text_3: &'static str,
+    pub d_glass: &'static str,
+
+    // Dark analogous gradient + 2 contrast colors
+    pub d_base_1: &'static str,
+    pub d_base_2: &'static str,
+    pub d_base_3: &'static str,
+    pub d_base_soft: &'static str,
+    pub d_contrast_ok: &'static str,
+    pub d_contrast_ok_soft: &'static str,
+    pub d_contrast_rec: &'static str,
+    pub d_contrast_rec_soft: &'static str,
+    pub d_ring: &'static str,
 }
 
-/// Curated trending palettes inspired by coolors.co/palettes/trending paired with
-/// shadcn/ui Zinc neutral foundations and MUI elevation layers.
-pub fn coolors_palettes() -> &'static [CoolorsPalette] {
+/// Curated harmonious palettes: 4-step analogous base gradient + 2 restrained contrast accents.
+pub fn coolors_palettes() -> &'static [WafflePalette] {
     &[
-        CoolorsPalette {
-            id: "electric",
-            name: "Electric Pulse",
-            subtitle: "Indigo · Carbon Mint · Coral (Coolors Trending)",
-            swatches: ["#635BFF", "#14B8A6", "#F59E0B", "#F43F5E", "#18181B"],
-            primary_light: "#635BFF",
-            primary_hover_light: "#5148E5",
-            primary_soft_light: "rgba(99, 91, 255, 0.11)",
-            secondary_light: "#0D9488",
-            secondary_soft_light: "rgba(13, 148, 136, 0.12)",
-            highlight_light: "#D97706",
-            highlight_soft_light: "rgba(217, 119, 6, 0.12)",
-            destructive_light: "#E11D48",
-            destructive_soft_light: "rgba(225, 29, 72, 0.11)",
-            ring_light: "rgba(99, 91, 255, 0.28)",
-            primary_dark: "#818CF8",
-            primary_hover_dark: "#6366F1",
-            primary_soft_dark: "rgba(129, 140, 248, 0.16)",
-            secondary_dark: "#2DD4BF",
-            secondary_soft_dark: "rgba(45, 212, 191, 0.15)",
-            highlight_dark: "#FBBF24",
-            highlight_soft_dark: "rgba(251, 191, 36, 0.16)",
-            destructive_dark: "#FB7185",
-            destructive_soft_dark: "rgba(251, 113, 133, 0.17)",
-            ring_dark: "rgba(129, 140, 248, 0.34)",
+        // 1. GOLDEN WAFFLE (Default) — Espresso-to-Honey analogous ramp + Sage Mint & Spiced Berry contrasts
+        WafflePalette {
+            id: "waffle",
+            name: "Golden Waffle",
+            subtitle: "Honey · Maple · Espresso + Sage",
+            swatches: ["#F6C667", "#E09F3E", "#B86E22", "#46A88C", "#E05A5A"],
+
+            l_canvas: "rgba(251, 248, 243, 0.97)",
+            l_sidebar: "rgba(244, 237, 226, 0.90)",
+            l_titlebar: "rgba(248, 243, 235, 0.93)",
+            l_surface: "#FFFFFF",
+            l_subtle: "#F3ECE0",
+            l_hover: "#EAE0CF",
+            l_border: "rgba(78, 53, 27, 0.11)",
+            l_border_strong: "rgba(78, 53, 27, 0.21)",
+            l_text: "#1F1711",
+            l_text_2: "#635446",
+            l_text_3: "#948372",
+            l_glass: "linear-gradient(135deg, rgba(255, 252, 247, 0.86), rgba(245, 238, 226, 0.78))",
+
+            l_base_1: "#E5A542",
+            l_base_2: "#C87D1D",
+            l_base_3: "#A86212",
+            l_base_soft: "rgba(200, 125, 29, 0.12)",
+            l_contrast_ok: "#237A63",
+            l_contrast_ok_soft: "rgba(35, 122, 99, 0.12)",
+            l_contrast_rec: "#C93B3B",
+            l_contrast_rec_soft: "rgba(201, 59, 59, 0.11)",
+            l_ring: "rgba(200, 125, 29, 0.26)",
+
+            d_canvas: "rgba(18, 15, 12, 0.96)",
+            d_sidebar: "rgba(24, 19, 15, 0.92)",
+            d_titlebar: "rgba(21, 17, 13, 0.94)",
+            d_surface: "rgba(32, 26, 21, 0.95)",
+            d_subtle: "rgba(42, 34, 27, 0.84)",
+            d_hover: "rgba(56, 45, 36, 0.90)",
+            d_border: "rgba(246, 212, 160, 0.095)",
+            d_border_strong: "rgba(246, 212, 160, 0.18)",
+            d_text: "#FAF5EE",
+            d_text_2: "#B9AA9A",
+            d_text_3: "#7E7062",
+            d_glass: "linear-gradient(135deg, rgba(30, 24, 19, 0.84), rgba(18, 14, 11, 0.78))",
+
+            d_base_1: "#F6C667",
+            d_base_2: "#E09F3E",
+            d_base_3: "#C47D24",
+            d_base_soft: "rgba(224, 159, 62, 0.15)",
+            d_contrast_ok: "#46A88C",
+            d_contrast_ok_soft: "rgba(70, 168, 140, 0.15)",
+            d_contrast_rec: "#E05A5A",
+            d_contrast_rec_soft: "rgba(224, 90, 90, 0.16)",
+            d_ring: "rgba(224, 159, 62, 0.32)",
         },
-        CoolorsPalette {
-            id: "sage",
-            name: "Botanical Sage",
-            subtitle: "Eucalyptus · Muted Pine · Warm Sand",
-            swatches: ["#2A9D8F", "#52796F", "#E9C46A", "#E76F51", "#264653"],
-            primary_light: "#2A9D8F",
-            primary_hover_light: "#21867A",
-            primary_soft_light: "rgba(42, 157, 143, 0.12)",
-            secondary_light: "#3D6B62",
-            secondary_soft_light: "rgba(61, 107, 98, 0.13)",
-            highlight_light: "#D4A037",
-            highlight_soft_light: "rgba(233, 196, 106, 0.20)",
-            destructive_light: "#E76F51",
-            destructive_soft_light: "rgba(231, 111, 81, 0.13)",
-            ring_light: "rgba(42, 157, 143, 0.28)",
-            primary_dark: "#4FD1C5",
-            primary_hover_dark: "#38B2AC",
-            primary_soft_dark: "rgba(79, 209, 197, 0.16)",
-            secondary_dark: "#84A98C",
-            secondary_soft_dark: "rgba(132, 169, 140, 0.18)",
-            highlight_dark: "#F4D58D",
-            highlight_soft_dark: "rgba(244, 213, 141, 0.16)",
-            destructive_dark: "#F28482",
-            destructive_soft_dark: "rgba(242, 132, 130, 0.17)",
-            ring_dark: "rgba(79, 209, 197, 0.34)",
+        // 2. MATCHA WAFFLE — 4-step Botanical Eucalyptus/Sage gradient + Warm Honey & Terracotta contrasts
+        WafflePalette {
+            id: "matcha",
+            name: "Matcha Waffle",
+            subtitle: "Sage · Eucalyptus · Pine + Honey",
+            swatches: ["#A3C9A8", "#5E9A80", "#356856", "#E09F3E", "#D96B52"],
+
+            l_canvas: "rgba(246, 249, 246, 0.97)",
+            l_sidebar: "rgba(235, 242, 237, 0.90)",
+            l_titlebar: "rgba(241, 246, 242, 0.93)",
+            l_surface: "#FFFFFF",
+            l_subtle: "#E8F0EA",
+            l_hover: "#DCE7DF",
+            l_border: "rgba(38, 72, 58, 0.11)",
+            l_border_strong: "rgba(38, 72, 58, 0.21)",
+            l_text: "#14201B",
+            l_text_2: "#4B6057",
+            l_text_3: "#7B9087",
+            l_glass: "linear-gradient(135deg, rgba(250, 253, 250, 0.86), rgba(235, 243, 237, 0.78))",
+
+            l_base_1: "#5E9A80",
+            l_base_2: "#3B7A64",
+            l_base_3: "#2B5E4C",
+            l_base_soft: "rgba(59, 122, 100, 0.12)",
+            l_contrast_ok: "#C87D1D",
+            l_contrast_ok_soft: "rgba(200, 125, 29, 0.13)",
+            l_contrast_rec: "#C9533B",
+            l_contrast_rec_soft: "rgba(201, 83, 59, 0.12)",
+            l_ring: "rgba(59, 122, 100, 0.26)",
+
+            d_canvas: "rgba(13, 18, 16, 0.96)",
+            d_sidebar: "rgba(17, 24, 21, 0.92)",
+            d_titlebar: "rgba(15, 21, 18, 0.94)",
+            d_surface: "rgba(23, 32, 28, 0.95)",
+            d_subtle: "rgba(31, 43, 38, 0.84)",
+            d_hover: "rgba(42, 56, 50, 0.90)",
+            d_border: "rgba(163, 201, 168, 0.10)",
+            d_border_strong: "rgba(163, 201, 168, 0.19)",
+            d_text: "#F2F7F4",
+            d_text_2: "#9FB5AA",
+            d_text_3: "#687E74",
+            d_glass: "linear-gradient(135deg, rgba(22, 31, 27, 0.84), rgba(13, 19, 16, 0.78))",
+
+            d_base_1: "#95C9AE",
+            d_base_2: "#5FA88A",
+            d_base_3: "#44876C",
+            d_base_soft: "rgba(95, 168, 138, 0.16)",
+            d_contrast_ok: "#E5A946",
+            d_contrast_ok_soft: "rgba(229, 169, 70, 0.16)",
+            d_contrast_rec: "#E0725B",
+            d_contrast_rec_soft: "rgba(224, 114, 91, 0.17)",
+            d_ring: "rgba(95, 168, 138, 0.32)",
         },
-        CoolorsPalette {
-            id: "sunset",
-            name: "Sunset Violet",
-            subtitle: "Vivid Violet · Electric Cyan · Hot Rose",
-            swatches: ["#8B5CF6", "#06B6D4", "#F59E0B", "#EC4899", "#1E1B4B"],
-            primary_light: "#7C3AED",
-            primary_hover_light: "#6D28D9",
-            primary_soft_light: "rgba(124, 58, 237, 0.11)",
-            secondary_light: "#0891B2",
-            secondary_soft_light: "rgba(8, 145, 178, 0.12)",
-            highlight_light: "#D97706",
-            highlight_soft_light: "rgba(217, 119, 6, 0.12)",
-            destructive_light: "#DB2777",
-            destructive_soft_light: "rgba(219, 39, 119, 0.12)",
-            ring_light: "rgba(124, 58, 237, 0.28)",
-            primary_dark: "#A78BFA",
-            primary_hover_dark: "#8B5CF6",
-            primary_soft_dark: "rgba(167, 139, 250, 0.17)",
-            secondary_dark: "#22D3EE",
-            secondary_soft_dark: "rgba(34, 211, 238, 0.16)",
-            highlight_dark: "#FBBF24",
-            highlight_soft_dark: "rgba(251, 191, 36, 0.16)",
-            destructive_dark: "#F472B6",
-            destructive_soft_dark: "rgba(244, 114, 182, 0.17)",
-            ring_dark: "rgba(167, 139, 250, 0.34)",
+        // 3. MAPLE SLATE — 4-step Warm Charcoal-to-Stone monochrome ramp + Golden Honey & Berry contrasts
+        WafflePalette {
+            id: "slate",
+            name: "Maple Slate",
+            subtitle: "Stone · Graphite · Ink + Honey",
+            swatches: ["#A8A29E", "#78716C", "#44403C", "#E09F3E", "#E05A5A"],
+
+            l_canvas: "rgba(249, 249, 248, 0.97)",
+            l_sidebar: "rgba(242, 241, 239, 0.90)",
+            l_titlebar: "rgba(246, 245, 243, 0.93)",
+            l_surface: "#FFFFFF",
+            l_subtle: "#F0EFEA",
+            l_hover: "#E6E4DE",
+            l_border: "rgba(28, 25, 23, 0.095)",
+            l_border_strong: "rgba(28, 25, 23, 0.18)",
+            l_text: "#181715",
+            l_text_2: "#57534E",
+            l_text_3: "#8C8680",
+            l_glass: "linear-gradient(135deg, rgba(255, 255, 255, 0.86), rgba(244, 243, 240, 0.78))",
+
+            l_base_1: "#57534E",
+            l_base_2: "#292524",
+            l_base_3: "#1C1917",
+            l_base_soft: "rgba(41, 37, 36, 0.09)",
+            l_contrast_ok: "#C87D1D",
+            l_contrast_ok_soft: "rgba(200, 125, 29, 0.13)",
+            l_contrast_rec: "#C93B3B",
+            l_contrast_rec_soft: "rgba(201, 59, 59, 0.11)",
+            l_ring: "rgba(200, 125, 29, 0.25)",
+
+            d_canvas: "rgba(15, 15, 14, 0.96)",
+            d_sidebar: "rgba(21, 20, 19, 0.92)",
+            d_titlebar: "rgba(18, 17, 16, 0.94)",
+            d_surface: "rgba(28, 27, 25, 0.95)",
+            d_subtle: "rgba(38, 36, 34, 0.84)",
+            d_hover: "rgba(50, 47, 44, 0.90)",
+            d_border: "rgba(255, 255, 255, 0.085)",
+            d_border_strong: "rgba(255, 255, 255, 0.16)",
+            d_text: "#F7F6F4",
+            d_text_2: "#A8A29E",
+            d_text_3: "#736D68",
+            d_glass: "linear-gradient(135deg, rgba(28, 27, 25, 0.84), rgba(16, 15, 14, 0.78))",
+
+            d_base_1: "#F3C16E",
+            d_base_2: "#D99B38",
+            d_base_3: "#B87C22",
+            d_base_soft: "rgba(217, 155, 56, 0.14)",
+            d_contrast_ok: "#46A88C",
+            d_contrast_ok_soft: "rgba(70, 168, 140, 0.15)",
+            d_contrast_rec: "#E05A5A",
+            d_contrast_rec_soft: "rgba(224, 90, 90, 0.16)",
+            d_ring: "rgba(217, 155, 56, 0.30)",
         },
     ]
 }
 
-/// Generate the shadcn/ui + MUI CSS custom properties for all Coolors Trending palettes natively in Rust.
+/// Generate the cohesive shadcn/ui + MUI CSS custom properties for all Waffle palettes natively in Rust.
 pub fn render_theme_tokens_css() -> String {
-    let mut css = String::with_capacity(4096);
+    let mut css = String::with_capacity(6144);
     css.push_str("/* Generated natively by Rust (src/ui_kit.rs) — Zero React */\n");
 
     for (idx, p) in coolors_palettes().iter().enumerate() {
@@ -135,32 +244,59 @@ pub fn render_theme_tokens_css() -> String {
         };
         css.push_str(&format!(
             "{sel} {{\n\
-              --primary: {pl};\n\
-              --primary-hover: {phl};\n\
-              --primary-soft: {psl};\n\
-              --amber: {pl};\n\
-              --amber-soft: {psl};\n\
-              --matcha: {sl};\n\
-              --matcha-soft: {ssl};\n\
-              --highlight: {hl};\n\
-              --highlight-soft: {hsl};\n\
-              --berry: {dl};\n\
-              --berry-soft: {dsl};\n\
-              --indigo: {pl};\n\
-              --indigo-soft: {psl};\n\
-              --ring: {rl};\n\
+              --bg-canvas: {lc};\n\
+              --bg-sidebar: {lsb};\n\
+              --bg-titlebar: {ltb};\n\
+              --bg-surface: {ls};\n\
+              --bg-subtle: {lsub};\n\
+              --bg-hover: {lh};\n\
+              --border: {lb};\n\
+              --border-strong: {lbs};\n\
+              --text: {lt};\n\
+              --text-2: {lt2};\n\
+              --text-3: {lt3};\n\
+              --ink-inv: #FFFFFF;\n\
+              --glass-bg: {lgl};\n\
+              --glass-border: rgba(255, 255, 255, 0.78);\n\
+              --glass-outer-stroke: rgba(40, 26, 12, 0.14);\n\
+              --base-1: {b1};\n\
+              --base-2: {b2};\n\
+              --base-3: {b3};\n\
+              --primary: {b2};\n\
+              --primary-hover: {b3};\n\
+              --primary-soft: {bsoft};\n\
+              --amber: {b2};\n\
+              --amber-soft: {bsoft};\n\
+              --indigo: {b3};\n\
+              --indigo-soft: {bsoft};\n\
+              --matcha: {ok};\n\
+              --matcha-soft: {oksoft};\n\
+              --berry: {rec};\n\
+              --berry-soft: {recsoft};\n\
+              --ring: {ring};\n\
             }}\n",
             sel = light_sel,
-            pl = p.primary_light,
-            phl = p.primary_hover_light,
-            psl = p.primary_soft_light,
-            sl = p.secondary_light,
-            ssl = p.secondary_soft_light,
-            hl = p.highlight_light,
-            hsl = p.highlight_soft_light,
-            dl = p.destructive_light,
-            dsl = p.destructive_soft_light,
-            rl = p.ring_light,
+            lc = p.l_canvas,
+            lsb = p.l_sidebar,
+            ltb = p.l_titlebar,
+            ls = p.l_surface,
+            lsub = p.l_subtle,
+            lh = p.l_hover,
+            lb = p.l_border,
+            lbs = p.l_border_strong,
+            lt = p.l_text,
+            lt2 = p.l_text_2,
+            lt3 = p.l_text_3,
+            lgl = p.l_glass,
+            b1 = p.l_base_1,
+            b2 = p.l_base_2,
+            b3 = p.l_base_3,
+            bsoft = p.l_base_soft,
+            ok = p.l_contrast_ok,
+            oksoft = p.l_contrast_ok_soft,
+            rec = p.l_contrast_rec,
+            recsoft = p.l_contrast_rec_soft,
+            ring = p.l_ring,
         ));
 
         let dark_sel = if idx == 0 {
@@ -170,32 +306,59 @@ pub fn render_theme_tokens_css() -> String {
         };
         css.push_str(&format!(
             "{sel} {{\n\
-              --primary: {pd};\n\
-              --primary-hover: {phd};\n\
-              --primary-soft: {psd};\n\
-              --amber: {pd};\n\
-              --amber-soft: {psd};\n\
-              --matcha: {sd};\n\
-              --matcha-soft: {ssd};\n\
-              --highlight: {hd};\n\
-              --highlight-soft: {hsd};\n\
-              --berry: {dd};\n\
-              --berry-soft: {dsd};\n\
-              --indigo: {pd};\n\
-              --indigo-soft: {psd};\n\
-              --ring: {rd};\n\
+              --bg-canvas: {dc};\n\
+              --bg-sidebar: {dsb};\n\
+              --bg-titlebar: {dtb};\n\
+              --bg-surface: {ds};\n\
+              --bg-subtle: {dsub};\n\
+              --bg-hover: {dh};\n\
+              --border: {db};\n\
+              --border-strong: {dbs};\n\
+              --text: {dt};\n\
+              --text-2: {dt2};\n\
+              --text-3: {dt3};\n\
+              --ink-inv: #14100D;\n\
+              --glass-bg: {dgl};\n\
+              --glass-border: rgba(255, 240, 214, 0.14);\n\
+              --glass-outer-stroke: rgba(0, 0, 0, 0.55);\n\
+              --base-1: {b1};\n\
+              --base-2: {b2};\n\
+              --base-3: {b3};\n\
+              --primary: {b2};\n\
+              --primary-hover: {b3};\n\
+              --primary-soft: {bsoft};\n\
+              --amber: {b2};\n\
+              --amber-soft: {bsoft};\n\
+              --indigo: {b1};\n\
+              --indigo-soft: {bsoft};\n\
+              --matcha: {ok};\n\
+              --matcha-soft: {oksoft};\n\
+              --berry: {rec};\n\
+              --berry-soft: {recsoft};\n\
+              --ring: {ring};\n\
             }}\n",
             sel = dark_sel,
-            pd = p.primary_dark,
-            phd = p.primary_hover_dark,
-            psd = p.primary_soft_dark,
-            sd = p.secondary_dark,
-            ssd = p.secondary_soft_dark,
-            hd = p.highlight_dark,
-            hsd = p.highlight_soft_dark,
-            dd = p.destructive_dark,
-            dsd = p.destructive_soft_dark,
-            rd = p.ring_dark,
+            dc = p.d_canvas,
+            dsb = p.d_sidebar,
+            dtb = p.d_titlebar,
+            ds = p.d_surface,
+            dsub = p.d_subtle,
+            dh = p.d_hover,
+            db = p.d_border,
+            dbs = p.d_border_strong,
+            dt = p.d_text,
+            dt2 = p.d_text_2,
+            dt3 = p.d_text_3,
+            dgl = p.d_glass,
+            b1 = p.d_base_1,
+            b2 = p.d_base_2,
+            b3 = p.d_base_3,
+            bsoft = p.d_base_soft,
+            ok = p.d_contrast_ok,
+            oksoft = p.d_contrast_ok_soft,
+            rec = p.d_contrast_rec,
+            recsoft = p.d_contrast_rec_soft,
+            ring = p.d_ring,
         ));
     }
 
@@ -223,13 +386,13 @@ pub fn escape_html(input: &str) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ButtonVariant {
-    Default,     // shadcn/ui high-contrast ink button
-    Brand,       // Coolors primary accent button (MUI Contained)
-    Secondary,   // shadcn/ui secondary muted button
-    Outline,     // shadcn/ui outline button
-    Ghost,       // MUI Text / shadcn Ghost
-    Destructive, // Coral rose destructive / record action
-    Success,     // Carbon mint / emerald action
+    Default,
+    Brand,
+    Secondary,
+    Outline,
+    Ghost,
+    Destructive,
+    Success,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -291,21 +454,6 @@ pub fn badge(label: &str, variant: BadgeVariant) -> String {
     format!("<span class=\"pill {}\">{}</span>", cls, escape_html(label))
 }
 
-pub fn card(title: Option<&str>, description: Option<&str>, body_html: &str) -> String {
-    let mut header = String::new();
-    if title.is_some() || description.is_some() {
-        header.push_str("<div class=\"ui-card-head\">");
-        if let Some(t) = title {
-            header.push_str(&format!("<div class=\"ui-card-title\">{}</div>", escape_html(t)));
-        }
-        if let Some(d) = description {
-            header.push_str(&format!("<div class=\"ui-card-desc\">{}</div>", escape_html(d)));
-        }
-        header.push_str("</div>");
-    }
-    format!("<section class=\"card\">{}{}</section>", header, body_html)
-}
-
 pub fn switch_row(title: &str, description: &str, checked: bool, onclick: &str) -> String {
     format!(
         "<div class=\"toggle-row\" role=\"switch\" aria-checked=\"{chk}\" onclick=\"{oc}\">\
@@ -328,28 +476,6 @@ pub fn linear_progress(percent: u8) -> String {
     )
 }
 
-pub fn stat_card(label: &str, value: &str, footnote: &str, accent_var: &str) -> String {
-    format!(
-        "<div class=\"card ui-stat-card\">\
-         <div class=\"section-micro\" style=\"padding:0\">{}</div>\
-         <div class=\"ui-stat-value\" style=\"color:var({})\">{}</div>\
-         <div class=\"ui-stat-foot\">{}</div>\
-         </div>",
-        escape_html(label),
-        accent_var,
-        escape_html(value),
-        escape_html(footnote),
-    )
-}
-
-pub fn alert(message: &str, dismiss_onclick: &str) -> String {
-    format!(
-        "<div class=\"error-banner\" role=\"alert\"><span>{}</span>{}</div>",
-        escape_html(message),
-        button("Dismiss", ButtonVariant::Outline, ButtonSize::Sm, dismiss_onclick, false)
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -357,9 +483,9 @@ mod tests {
     #[test]
     fn renders_coolors_tokens_and_rust_shadcn_mui_components() {
         let css = render_theme_tokens_css();
-        assert!(css.contains("#635BFF"));
-        assert!(css.contains("body.palette-sage"));
-        assert!(css.contains("body.theme-dark.palette-sunset"));
+        assert!(css.contains("#E09F3E"));
+        assert!(css.contains("body.palette-matcha"));
+        assert!(css.contains("body.theme-dark.palette-slate"));
 
         let btn = button("Save <Meeting>", ButtonVariant::Brand, ButtonSize::Sm, "W.save()", false);
         assert!(btn.contains("btn-primary"));

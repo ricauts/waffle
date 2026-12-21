@@ -10,12 +10,12 @@ pub fn build_waffle_icon_rgba() -> (Vec<u8>, u32, u32) {
     let h = 64usize;
     let mut rgba = vec![0u8; w * h * 4];
 
-    let electric = [99u8, 91, 255, 255]; // Coolors Electric Pulse Indigo (#635BFF)
-    let brown = [180u8, 83, 9, 255];
-    let gold = [245u8, 158, 11, 255];
-    let ink = [9u8, 9, 11, 255]; // shadcn Zinc 950 (#09090B)
-    let white = [255u8, 255, 255, 255];
-    let coral = [244u8, 63, 94, 255]; // Coolors Coral Rose (#F43F5E)
+    let electric = [70u8, 168, 140, 255]; // Eucalyptus Sage contrast (#46A88C)
+    let brown = [154u8, 88, 27, 255];     // Caramel Bronze (#9A581B)
+    let gold = [224u8, 159, 62, 255];     // Golden Honey (#E09F3E)
+    let ink = [24u8, 19, 15, 255];        // Dark Espresso (#18130F)
+    let white = [250u8, 245, 238, 255];   // Warm Cream (#FAF5EE)
+    let coral = [224u8, 90, 90, 255];     // Spiced Berry (#E05A5A)
 
     let set_px = |buf: &mut [u8], x: i32, y: i32, c: [u8; 4]| {
         if x >= 0 && x < w as i32 && y >= 0 && y < h as i32 {

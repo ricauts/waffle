@@ -62,10 +62,10 @@ pub fn apply_window_glass(window: &Window, style: GlassStyle, dark_mode: bool) {
 
             if hr != 0 {
                 let tint = match (style, dark_mode) {
-                    (GlassStyle::PopoverAcrylic, true) => Some((18, 18, 24, 155)),
-                    (GlassStyle::PopoverAcrylic, false) => Some((252, 250, 246, 165)),
-                    (GlassStyle::DashboardMica, true) => Some((18, 18, 22, 225)),
-                    (GlassStyle::DashboardMica, false) => Some((250, 249, 246, 230)),
+                    (GlassStyle::PopoverAcrylic, true) => Some((22, 18, 14, 175)),
+                    (GlassStyle::PopoverAcrylic, false) => Some((251, 248, 243, 185)),
+                    (GlassStyle::DashboardMica, true) => Some((18, 15, 12, 232)),
+                    (GlassStyle::DashboardMica, false) => Some((251, 248, 243, 238)),
                 };
                 let _ = window_vibrancy::apply_acrylic(window, tint);
             }
@@ -74,5 +74,41 @@ pub fn apply_window_glass(window: &Window, style: GlassStyle, dark_mode: bool) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = (window, style, dark_mode);
+    }
+}
+
+/// Deterministically resize & position a frameless `tao` window on Windows (bypasses Win32
+/// `ShowWindow(SW_RESTORE)` races that can leave a popped-out mini pill stuck at full dashboard size).
+pub fn set_window_rect_win32(
+    window: &Window,
+    x: i32,
+    y: i32,
+    phys_w: i32,
+    phys_h: i32,
+    topmost: bool,
+    activate: bool,
+) {
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SetWindowPos, ShowWindow, HWND_NOTOPMOST, HWND_TOPMOST, SWP_FRAMECHANGED,
+            SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_SHOWNORMAL,
+        };
+
+        let hwnd = window.hwnd() as *mut core::ffi::c_void;
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNORMAL);
+            let z_order = if topmost { HWND_TOPMOST } else { HWND_NOTOPMOST };
+            let mut flags = SWP_FRAMECHANGED | SWP_SHOWWINDOW;
+            if !activate {
+                flags |= SWP_NOACTIVATE;
+            }
+            SetWindowPos(hwnd, z_order, x, y, phys_w, phys_h, flags);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (window, x, y, phys_w, phys_h, topmost, activate);
     }
 }

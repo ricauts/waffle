@@ -1,23 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
     <linearGradient id="waffleGold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#FBBF24"/>
-      <stop offset="100%" stop-color="#D97706"/>
+      <stop offset="0%" stop-color="#F6C667"/>
+      <stop offset="55%" stop-color="#E09F3E"/>
+      <stop offset="100%" stop-color="#B86E22"/>
     </linearGradient>
-    <linearGradient id="electricBand" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#818CF8"/>
-      <stop offset="100%" stop-color="#635BFF"/>
+    <linearGradient id="sageBand" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5EC2A6"/>
+      <stop offset="100%" stop-color="#2D7E68"/>
     </linearGradient>
   </defs>
-  <path d="M22 66 C22 26, 106 26, 106 66" fill="none" stroke="url(#electricBand)" stroke-width="8.5" stroke-linecap="round"/>
-  <rect x="12" y="53" width="14" height="31" rx="7" fill="url(#electricBand)"/>
-  <rect x="102" y="53" width="14" height="31" rx="7" fill="url(#electricBand)"/>
-  <rect x="26" y="34" width="76" height="76" rx="19" fill="url(#waffleGold)" stroke="#92400E" stroke-width="3.5"/>
-  <path d="M46 38 L46 106 M64 38 L64 106 M82 38 L82 106 M30 56 L98 56 M30 74 L98 74 M30 92 L98 92" stroke="#B45309" stroke-opacity="0.22" stroke-width="2"/>
-  <circle cx="51" cy="64" r="10" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/>
-  <circle cx="53.5" cy="63" r="4.2" fill="#09090B"/>
-  <circle cx="77" cy="62" r="12" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/>
-  <circle cx="75" cy="61" r="4.8" fill="#09090B"/>
-  <path d="M54 85 Q64 94 76 83" fill="none" stroke="#09090B" stroke-width="3.2" stroke-linecap="round"/>
-  <circle cx="82" cy="95" r="5.5" fill="#F43F5E" stroke="#09090B" stroke-width="2"/>
+  <path d="M22 66 C22 26, 106 26, 106 66" fill="none" stroke="url(#sageBand)" stroke-width="8.5" stroke-linecap="round"/>
+  <rect x="12" y="53" width="14" height="31" rx="7" fill="url(#sageBand)"/>
+  <rect x="102" y="53" width="14" height="31" rx="7" fill="url(#sageBand)"/>
+  <rect x="26" y="34" width="76" height="76" rx="19" fill="url(#waffleGold)" stroke="#8A4D16" stroke-width="3.5"/>
+  <path d="M46 38 L46 106 M64 38 L64 106 M82 38 L82 106 M30 56 L98 56 M30 74 L98 74 M30 92 L98 92" stroke="#7A4110" stroke-opacity="0.22" stroke-width="2"/>
+  <circle cx="51" cy="64" r="10" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/>
+  <circle cx="53.5" cy="63" r="4.2" fill="#18130F"/>
+  <circle cx="77" cy="62" r="12" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/>
+  <circle cx="75" cy="61" r="4.8" fill="#18130F"/>
+  <path d="M54 85 Q64 94 76 83" fill="none" stroke="#18130F" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="82" cy="95" r="5.5" fill="#E05A5A" stroke="#18130F" stroke-width="2"/>
 </svg>

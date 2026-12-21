@@ -34,8 +34,8 @@
   const sysWave = new Array(BARS).fill(0);
   let liveElapsedMs = 0;
 
-  // Crisp inline SVG Waffle mascot (adapts to active Coolors Trending Palette) & Lucide icons
-  const WAFFLE_LOGO = (sz = 22) => `<svg viewBox="0 0 128 128" width="${sz}" height="${sz}" style="flex-shrink:0"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FBBF24"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><path d="M22 66 C22 26,106 26,106 66" fill="none" stroke="var(--primary)" stroke-width="8.5" stroke-linecap="round"/><rect x="12" y="53" width="14" height="31" rx="7" fill="var(--primary)"/><rect x="102" y="53" width="14" height="31" rx="7" fill="var(--primary)"/><rect x="26" y="34" width="76" height="76" rx="19" fill="url(#wg)" stroke="#92400E" stroke-width="3.5"/><circle cx="51" cy="64" r="10" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/><circle cx="53.5" cy="63" r="4.2" fill="#09090B"/><circle cx="77" cy="62" r="12" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/><circle cx="75" cy="61" r="4.8" fill="#09090B"/><path d="M54 85 Q64 94 76 83" fill="none" stroke="#09090B" stroke-width="3.2" stroke-linecap="round"/><circle cx="82" cy="95" r="5.5" fill="var(--berry)" stroke="#09090B" stroke-width="2"/></svg>`;
+  // Crisp inline SVG Waffle mascot (harmonious Golden Honey + Sage contrast + Spiced Berry)
+  const WAFFLE_LOGO = (sz = 22) => `<svg viewBox="0 0 128 128" width="${sz}" height="${sz}" style="flex-shrink:0"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#F6C667"/><stop offset="55%" stop-color="#E09F3E"/><stop offset="100%" stop-color="#B86E22"/></linearGradient></defs><path d="M22 66 C22 26,106 26,106 66" fill="none" stroke="var(--matcha)" stroke-width="8.5" stroke-linecap="round"/><rect x="12" y="53" width="14" height="31" rx="7" fill="var(--matcha)"/><rect x="102" y="53" width="14" height="31" rx="7" fill="var(--matcha)"/><rect x="26" y="34" width="76" height="76" rx="19" fill="url(#wg)" stroke="#8A4D16" stroke-width="3.5"/><circle cx="51" cy="64" r="10" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/><circle cx="53.5" cy="63" r="4.2" fill="#18130F"/><circle cx="77" cy="62" r="12" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/><circle cx="75" cy="61" r="4.8" fill="#18130F"/><path d="M54 85 Q64 94 76 83" fill="none" stroke="#18130F" stroke-width="3.2" stroke-linecap="round"/><circle cx="82" cy="95" r="5.5" fill="var(--berry)" stroke="#18130F" stroke-width="2"/></svg>`;
 
   const IC = {
     doc: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
@@ -113,23 +113,25 @@
     ctx.clearRect(0, 0, rect.width, rect.height);
 
     const cs = getComputedStyle(document.body);
-    const colMatcha = cs.getPropertyValue('--matcha').trim() || '#0D9488';
-    const colAmber = cs.getPropertyValue('--amber').trim() || '#D97706';
+    const colBase = cs.getPropertyValue('--base-2').trim() || '#E09F3E';
+    const colContrast = cs.getPropertyValue('--matcha').trim() || '#46A88C';
     const colIdle = cs.getPropertyValue('--border-strong').trim() || 'rgba(128,128,128,0.28)';
 
-    const gap = 3;
-    const bw = Math.max(2.5, (rect.width - gap * (BARS - 1)) / BARS);
+    const bars = S.window_mode === 'mini' ? 16 : BARS;
+    const offset = BARS - bars;
+    const gap = S.window_mode === 'mini' ? 2.5 : 3;
+    const bw = Math.max(2.2, (rect.width - gap * (bars - 1)) / bars);
     const mid = rect.height / 2;
     const active = S.is_recording && !S.is_paused;
 
-    for (let i = 0; i < BARS; i++) {
-      const mv = micWave[i] || 0;
-      const sv = sysWave[i] || 0;
+    for (let i = 0; i < bars; i++) {
+      const mv = micWave[offset + i] || 0;
+      const sv = sysWave[offset + i] || 0;
       const e = Math.max(mv, sv);
-      const norm = active ? Math.min(1, Math.max(0.10, e * 9.5)) : 0.10;
-      const hh = Math.max(2, norm * (rect.height * 0.46));
+      const norm = active ? Math.min(1, Math.max(0.14, e * 10.5)) : 0.14;
+      const hh = Math.max(2, norm * (rect.height * 0.45));
       const x = i * (bw + gap);
-      ctx.fillStyle = !active || e < 0.004 ? colIdle : (sv > mv * 1.15 ? colAmber : colMatcha);
+      ctx.fillStyle = !active || e < 0.003 ? colIdle : (sv > mv * 1.15 ? colContrast : colBase);
       ctx.beginPath();
       ctx.roundRect(x, mid - hh, bw, hh * 2, 99);
       ctx.fill();
@@ -145,21 +147,38 @@
     drawWave();
   };
 
+  window.__waffleStats = (_pct, _cost) => {
+    // Non-destructive telemetry hook (never tears down DOM during recording)
+  };
+
+  window.__waffleStatus = (msg) => {
+    if (S) S.status_line = msg;
+    const el = document.getElementById('titlebarStatus');
+    if (el) el.textContent = msg;
+  };
+
   window.__waffleCopied = (md, _raw) => {
     navigator.clipboard?.writeText(md).then(() => toast('Copied Markdown document!'));
   };
 
+  const resolvePalette = (p) => (['waffle', 'matcha', 'slate'].includes(p) ? p : 'waffle');
+
   window.__waffleState = (nextState) => {
-    const prevFocus = document.activeElement?.id;
-    const prevSelStart = document.activeElement?.selectionStart;
+    const activeEl = document.activeElement;
+    const prevFocus = activeEl?.id;
+    const prevSelStart = activeEl?.selectionStart;
+    const prevVal = (prevFocus === 'notesBox' || prevFocus === 'meetingTitleInput' || prevFocus === 'aiSumBox')
+      ? activeEl.value : null;
     S = nextState;
     liveElapsedMs = S.elapsed_ms || 0;
-    document.body.className = `mode-${S.window_mode} theme-${S.config.dark_mode ? 'dark' : 'light'} palette-${S.config.theme_palette || 'electric'}`;
+    const pal = resolvePalette(S.config.theme_palette);
+    document.body.className = `mode-${S.window_mode} theme-${S.config.dark_mode ? 'dark' : 'light'} palette-${pal}`;
     render();
     drawWave();
     if (prevFocus) {
       const el = document.getElementById(prevFocus);
       if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) {
+        if (prevVal !== null) el.value = prevVal;
         el.focus();
         if (typeof prevSelStart === 'number') {
           try { el.setSelectionRange(prevSelStart, prevSelStart); } catch {}
@@ -174,57 +193,35 @@
     send('save_config', updated);
   };
 
-  // ================= MINI GLASS POPOVER RENDER =================
+  // ================= NANO TRANSLUCENT GLASS PILL (392×62) =================
   const renderMini = () => {
-    const m = getActiveMeeting();
     const isRec = S.is_recording;
     const isPaused = S.is_paused;
-    const srcLabel = S.config.capture_mode === 'MicAndSystem' ? 'Mic + Spk' : S.config.capture_mode === 'MicOnly' ? 'Mic' : 'Speakers';
-
-    let ticker = S.status_line;
-    const interimVals = Object.values(S.interim || {});
-    if (interimVals.length) ticker = interimVals[0][1];
-    else if (S.active_speaker_uia) ticker = `Talking: ${S.active_speaker_uia}`;
-    else if (m?.segments?.length) {
-      const last = m.segments[m.segments.length - 1];
-      ticker = `${m.speakers?.[last.speaker_id] || last.speaker_id}: ${last.text}`;
-    }
-
-    const saved = m?.stats?.raw_capture_bytes > 0
-      ? `${((1 - m.stats.compressed_upload_bytes / m.stats.raw_capture_bytes) * 100).toFixed(0)}% saved · $${m.stats.estimated_cost_usd.toFixed(4)}`
-      : `${S.config.provider === 'LocalWhisper' ? 'Local Whisper' : S.config.provider}`;
+    const srcLabel = S.config.capture_mode === 'MicAndSystem' ? 'Mic+Spk' : S.config.capture_mode === 'MicOnly' ? 'Mic' : 'Spk';
 
     return `
       <div class="mini-shell">
-        <div class="mini-glass">
-          <div class="mini-top" data-drag>
-            <div class="mini-brand" data-drag>
-              ${WAFFLE_LOGO(22)}
-              <span data-drag>Waffle</span>
-              ${isRec ? `<span class="pill ${isPaused ? 'pill-amber' : 'pill-berry'}"><span class="pulse-dot" style="${isPaused ? 'animation:none;background:var(--amber)' : ''}"></span><span id="liveTimer" style="font-family:var(--font-mono)">${fmtTime(liveElapsedMs)}</span></span>`
-                : S.detected_banner ? `<span class="pill pill-amber">${esc(S.detected_banner.app_name)} detected</span>` : ''}
-            </div>
-            <div style="display:flex;gap:2px">
-              <button class="icon-btn" title="Switch Light / Dark Glass" onclick="W.toggleTheme()">${S.config.dark_mode ? IC.sun : IC.moon}</button>
-              <button class="icon-btn" title="Open Full Dashboard" onclick="W.setMode('dashboard')">${IC.expand}</button>
-              <button class="icon-btn" title="Hide to Tray" onclick="W.hideTray()">${IC.minus}</button>
-            </div>
+        <div class="mini-pill" data-drag title="${esc(S.status_line || 'Waffle')}">
+          <div class="mini-drag" data-drag>
+            ${WAFFLE_LOGO(22)}
+            ${isRec
+              ? `<span class="pill ${isPaused ? 'pill-amber' : 'pill-berry'}" style="padding:2px 8px" data-drag><span class="pulse-dot" style="${isPaused ? 'animation:none;background:var(--amber)' : ''}"></span><span id="liveTimer" style="font-family:var(--font-mono);font-size:11px" data-drag>${fmtTime(liveElapsedMs)}</span></span>`
+              : `<span style="font-weight:650;font-size:13px;letter-spacing:-0.015em" data-drag>Waffle</span>`}
           </div>
 
-          <div class="mini-controls">
-            <div style="display:flex;gap:6px;align-items:center">
-              ${!isRec
-                ? `<button class="btn btn-record" onclick="W.startRec()">● Record</button>`
-                : `<button class="btn btn-pill" style="padding:7px 11px" onclick="W.togglePause()" title="Pause / Resume">${isPaused ? '▶' : '⏸'}</button>
-                   <button class="btn btn-stop" onclick="W.stopRec()">■ Save</button>`}
-            </div>
-            <canvas id="waveCanvas" class="mini-wave"></canvas>
-            <button class="btn btn-sm btn-pill" ${isRec ? 'disabled' : ''} onclick="W.cycleMode()" title="Switch audio capture source">${srcLabel}</button>
+          <div style="display:flex;align-items:center;gap:6px">
+            ${!isRec
+              ? `<button class="btn btn-sm btn-record" style="height:28px;padding:0 12px" onclick="W.startRec()">● Rec</button>`
+              : `<button class="mini-icon-circle" onclick="W.togglePause()" title="${isPaused ? 'Resume' : 'Pause'}">${isPaused ? '▶' : '⏸'}</button>
+                 <button class="btn btn-sm btn-stop" style="height:28px;padding:0 11px" onclick="W.stopRec()">■ Save</button>`}
           </div>
 
-          <div class="mini-footer">
-            <div class="mini-ticker">${esc(ticker)}</div>
-            <span style="color:var(--matcha);font-weight:600;flex-shrink:0">${esc(saved)}</span>
+          <canvas id="waveCanvas" class="mini-wave"></canvas>
+
+          <div style="display:flex;align-items:center;gap:3px">
+            <button class="mini-src-chip" ${isRec ? 'disabled' : ''} onclick="W.cycleMode()" title="Audio source">${srcLabel}</button>
+            <button class="icon-btn" style="width:26px;height:26px" title="Open Dashboard" onclick="W.setMode('dashboard')">${IC.expand}</button>
+            <button class="icon-btn" style="width:26px;height:26px" title="Hide to Tray" onclick="W.hideTray()">${IC.minus}</button>
           </div>
         </div>
       </div>`;
@@ -249,7 +246,9 @@
         if (prev && prev.speaker_id === seg.speaker_id && seg.start_ms - prev.end_ms <= 20000) {
           prev.text += ' ' + seg.text;
           prev.end_ms = seg.end_ms;
-        } else {
+        } else if (ui.settingsTab === 'plugins') {
+      tabHtml = renderPluginsContent();
+    } else {
           turns.push({ ...seg, name });
         }
       }
@@ -363,6 +362,8 @@
           </div>
           <textarea readonly class="textarea selectable" style="flex:1;min-height:280px;font-family:var(--font-mono);font-size:12.5px;line-height:1.6">${esc(lines || 'No transcript lines yet.')}</textarea>
         </div>`;
+    } else if (ui.settingsTab === 'plugins') {
+      tabHtml = renderPluginsContent();
     } else {
       const st = m.stats;
       const silPct = (st.speech_ms_sent + st.silence_ms_gated) > 0 ? ((st.silence_ms_gated / (st.speech_ms_sent + st.silence_ms_gated)) * 100).toFixed(1) : '0.0';
@@ -471,6 +472,8 @@
         </div>
         <div class="cal-month-grid">${cells}</div>
       </div>`;
+    } else if (ui.settingsTab === 'plugins') {
+      tabHtml = renderPluginsContent();
     } else {
       const days = [];
       for (let i = 0; i < daysCount; i++) { const d = new Date(mon); d.setDate(d.getDate() + i); days.push(d); }
@@ -696,6 +699,8 @@
             <div><div class="section-micro" style="padding:0 0 4px">Ollama / LM Studio URLs</div><div style="display:flex;gap:6px"><input class="input" value="${esc(c.ollama_url || '')}" onchange="W.patchCfg({ollama_url:this.value})" /><input class="input" value="${esc(c.lm_studio_url || '')}" onchange="W.patchCfg({lm_studio_url:this.value})" /></div></div>
           </div>
         </div>`;
+    } else if (ui.settingsTab === 'plugins') {
+      tabHtml = renderPluginsContent();
     } else {
       const upd = S.update_info;
       tabHtml = `
@@ -727,7 +732,7 @@
           </div>
           <div class="palette-grid">
             ${(S.palettes || []).map((pal) => {
-              const active = (c.theme_palette || 'electric') === pal.id;
+              const active = resolvePalette(c.theme_palette) === pal.id;
               return `<button class="palette-card ${active ? 'active' : ''}" onclick="W.patchCfg({theme_palette:'${pal.id}'})">
                 <div class="swatch-strip">${pal.swatches.map((hex) => `<span class="swatch-dot" style="background:${hex}"></span>`).join('')}</div>
                 <div style="font-size:12.5px;font-weight:650;color:var(--text)">${esc(pal.name)}</div>
@@ -770,11 +775,12 @@
 
     return `
       <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
-        <h2 style="font-size:22px;letter-spacing:-0.02em">Settings &amp; Providers</h2>
+        <h2 style="font-size:22px;letter-spacing:-0.02em">Settings</h2>
         <div class="segmented">
-          <button class="seg-btn ${ui.settingsTab === 'ai' ? 'active' : ''}" onclick="W.setSettingsTab('ai')">AI, OpenRouter &amp; Plans</button>
-          <button class="seg-btn ${ui.settingsTab === 'speech' ? 'active' : ''}" onclick="W.setSettingsTab('speech')">Speech &amp; API Keys</button>
-          <button class="seg-btn ${ui.settingsTab === 'audio' ? 'active' : ''}" onclick="W.setSettingsTab('audio')">App, Audio &amp; Updates</button>
+          <button class="seg-btn ${ui.settingsTab === 'ai' ? 'active' : ''}" onclick="W.setSettingsTab('ai')">Providers &amp; AI</button>
+          <button class="seg-btn ${ui.settingsTab === 'speech' ? 'active' : ''}" onclick="W.setSettingsTab('speech')">Speech &amp; Keys</button>
+          <button class="seg-btn ${ui.settingsTab === 'plugins' ? 'active' : ''}" onclick="W.setSettingsTab('plugins')">Plugins &amp; Models</button>
+          <button class="seg-btn ${ui.settingsTab === 'audio' ? 'active' : ''}" onclick="W.setSettingsTab('audio')">App &amp; Audio</button>
         </div>
       </div>
       <div class="workspace-scroll">${tabHtml}</div>`;
@@ -783,47 +789,40 @@
   const toggleRow = (title, desc, on, onclick) =>
     `<div class="toggle-row" onclick="${onclick}"><div><div>${title}</div><small>${desc}</small></div><span class="switch ${on ? 'on' : ''}"></span></div>`;
 
-  // ================= PLUGINS VIEW =================
-  const renderPluginsView = () => {
+  // ================= PLUGINS TAB CONTENT (INSIDE SETTINGS) =================
+  const renderPluginsContent = () => {
     const groups = ['Local Speech Runtime', 'Local Whisper Model', 'Local AI Runtime', 'Local Summary Model (GGUF)'];
-    return `
-      <div>
-        <h2 style="font-size:22px;letter-spacing:-0.02em">Plugins &amp; Models</h2>
-      </div>
-      <div class="workspace-scroll">
-        ${groups.map((cat) => {
-          const items = (S.plugins || []).filter((p) => p.category === cat);
-          if (!items.length) return '';
-          return `<div>
-            <div class="section-micro" style="margin-bottom:8px">${esc(cat)}</div>
-            <div style="display:flex;flex-direction:column;gap:8px">
-              ${items.map((p) => {
-                const downloading = p.progress_stage != null;
-                const pct = p.progress_total ? Math.min(100, Math.round((p.progress_bytes / p.progress_total) * 100)) : 25;
-                const isModel = p.category.includes('Model');
-                return `<div class="card" style="padding:14px 16px;border-color:${p.installed ? 'var(--matcha)' : 'var(--border)'}">
-                  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-                    <div>
-                      <div style="display:flex;align-items:center;gap:8px">
-                        <span style="font-weight:650;font-size:13.5px">${esc(p.name)}</span>
-                        <span style="font-size:11.5px;color:var(--text-3)">${esc(p.size_label)}</span>
-                        ${p.installed ? `<span class="pill pill-matcha">Installed</span>` : ''}
-                      </div>
-                      <div style="font-size:12px;color:var(--text-2);margin-top:3px">${esc(p.description)}</div>
-                    </div>
-                    <div style="display:flex;gap:6px;flex-shrink:0">
-                      ${downloading ? `<span class="pill pill-amber">Downloading...</span>` : p.installed
-                        ? `${isModel ? `<button class="btn btn-sm btn-matcha" onclick="W.usePlugin('${p.id}')">Use Now</button>` : ''}<button class="btn btn-sm" onclick="W.removePlugin('${p.id}')">Remove</button>`
-                        : `<button class="btn btn-sm btn-primary" onclick="W.dlPlugin('${p.id}')">Download</button>`}
-                    </div>
+    return groups.map((cat) => {
+      const items = (S.plugins || []).filter((p) => p.category === cat);
+      if (!items.length) return '';
+      return `<div>
+        <div class="section-micro" style="margin-bottom:8px">${esc(cat)}</div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          ${items.map((p) => {
+            const downloading = p.progress_stage != null;
+            const pct = p.progress_total ? Math.min(100, Math.round((p.progress_bytes / p.progress_total) * 100)) : 25;
+            const isModel = p.category.includes('Model');
+            return `<div class="card" style="padding:13px 16px;border-color:${p.installed ? 'var(--matcha)' : 'var(--border)'}">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px">
+                    <span style="font-weight:650;font-size:13.5px">${esc(p.name)}</span>
+                    <span style="font-size:11.5px;color:var(--text-3)">${esc(p.size_label)}</span>
+                    ${p.installed ? `<span class="pill pill-matcha">Installed</span>` : ''}
                   </div>
-                  ${downloading ? `<div style="margin-top:8px"><div style="font-size:11px;color:var(--text-2)">${esc(p.progress_stage)} (${(p.progress_bytes / 1048576).toFixed(1)}${p.progress_total ? ` / ${(p.progress_total / 1048576).toFixed(1)}` : ''} MB)</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>` : ''}
-                </div>`;
-              }).join('')}
-            </div>
-          </div>`;
-        }).join('')}
+                </div>
+                <div style="display:flex;gap:6px;flex-shrink:0">
+                  ${downloading ? `<span class="pill pill-amber">Downloading...</span>` : p.installed
+                    ? `${isModel ? `<button class="btn btn-sm btn-matcha" onclick="W.usePlugin('${p.id}')">Use</button>` : ''}<button class="btn btn-sm" onclick="W.removePlugin('${p.id}')">Remove</button>`
+                    : `<button class="btn btn-sm btn-primary" onclick="W.dlPlugin('${p.id}')">Download</button>`}
+                </div>
+              </div>
+              ${downloading ? `<div style="margin-top:8px"><div style="font-size:11px;color:var(--text-2)">${esc(p.progress_stage)} (${(p.progress_bytes / 1048576).toFixed(1)}${p.progress_total ? ` / ${(p.progress_total / 1048576).toFixed(1)}` : ''} MB)</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>` : ''}
+            </div>`;
+          }).join('')}
+        </div>
       </div>`;
+    }).join('');
   };
 
   // ================= MEMORY VAULT VIEW =================
@@ -912,7 +911,7 @@
         </div>
         <div class="palette-grid">
           ${(S.palettes || []).map((pal) => {
-            const active = (c.theme_palette || 'electric') === pal.id;
+            const active = resolvePalette(c.theme_palette) === pal.id;
             return `<button class="palette-card ${active ? 'active' : ''}" onclick="W.patchCfg({theme_palette:'${pal.id}'})">
               <div class="swatch-strip">${pal.swatches.map((hex) => `<span class="swatch-dot" style="background:${hex}"></span>`).join('')}</div>
               <div style="font-size:12px;font-weight:650;color:var(--text)">${esc(pal.name)}</div>
@@ -966,6 +965,8 @@
             placeholder="Paste API key..."
             onchange="W.saveObSttKey(this.value)" />
         </div>` : ''}`;
+    } else if (ui.settingsTab === 'plugins') {
+      tabHtml = renderPluginsContent();
     } else {
       body = `
         <div>
@@ -1018,7 +1019,6 @@
     const viewHtml = ui.view === 'meetings' ? renderMeetingView()
       : ui.view === 'calendar' ? renderCalendarView()
       : ui.view === 'memory' ? renderMemoryView()
-      : ui.view === 'plugins' ? renderPluginsView()
       : ui.view === 'settings' ? renderSettingsView()
       : renderBenchmarksView();
 
@@ -1028,7 +1028,7 @@
           <div class="titlebar-drag" data-drag ondblclick="W.toggleMax()">
             <div class="titlebar-brand" data-drag>${WAFFLE_LOGO(22)}<span data-drag>Waffle</span></div>
             <span style="color:var(--text-3)" data-drag>·</span>
-            <span class="titlebar-status" data-drag>${esc(S.status_line)}</span>
+            <span id="titlebarStatus" class="titlebar-status" data-drag>${esc(S.status_line)}</span>
           </div>
           <div class="titlebar-actions">
             ${S.update_info?.update_available ? `<button class="btn btn-sm btn-matcha" style="margin-right:4px" ${S.update_installing ? 'disabled' : ''} onclick="W.installUpdate()">${S.update_installing ? 'Updating...' : `Update v${esc(S.update_info.latest_version)}`}</button>` : ''}
@@ -1042,18 +1042,22 @@
 
         <div class="dash-body">
           <aside class="sidebar">
-            <button class="btn btn-primary" style="width:100%;padding:9px" onclick="W.newMeeting()">+ New Meeting</button>
+            ${!S.is_recording
+              ? `<button class="btn btn-record" style="width:100%;height:36px" onclick="W.recordNow()">● Record Now</button>`
+              : `<button class="btn btn-stop" style="width:100%;height:36px" onclick="W.stopRec()">■ Stop &amp; Save</button>`}
             <div class="nav-group">
               <button class="nav-item ${ui.view === 'meetings' ? 'active' : ''}" onclick="W.setView('meetings')">${IC.doc}<span>Meetings</span></button>
               <button class="nav-item ${ui.view === 'calendar' ? 'active' : ''}" onclick="W.setView('calendar')">${IC.cal}<span>Calendar</span></button>
               <button class="nav-item ${ui.view === 'memory' ? 'active' : ''}" onclick="W.setView('memory')">${IC.brain}<span>Memory Vault</span>${(S.memory_entries || []).length ? `<span class="nav-badge">${S.memory_entries.length}</span>` : ''}</button>
-              <button class="nav-item ${ui.view === 'plugins' ? 'active' : ''}" onclick="W.setView('plugins')">${IC.plug}<span>Plugins &amp; Models</span></button>
             </div>
             <div class="search-box">
               ${IC.search}
               <input id="sidebarSearch" value="${esc(ui.search)}" placeholder="Search transcripts..." oninput="W.setSearch(this.value)" />
             </div>
-            <div class="section-micro">Recent</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;padding-right:2px">
+              <div class="section-micro">Recent</div>
+              <button class="icon-btn" style="width:22px;height:22px;font-size:14px" title="New blank note" onclick="W.newMeeting()">+</button>
+            </div>
             <div class="meeting-list">
               ${filtered.map((m) => `
                 <div class="meeting-row ${ui.view === 'meetings' && S.selected_meeting_id === m.id ? 'active' : ''}" onclick="W.openMeeting('${m.id}')">
@@ -1065,7 +1069,7 @@
                 </div>`).join('')}
             </div>
             <div class="sidebar-footer">
-              <button class="nav-item ${ui.view === 'settings' ? 'active' : ''}" onclick="W.setView('settings')">${IC.sliders}<span>Settings &amp; Plans</span></button>
+              <button class="nav-item ${ui.view === 'settings' ? 'active' : ''}" onclick="W.setView('settings')">${IC.sliders}<span>Settings</span></button>
               <button class="nav-item ${ui.view === 'benchmarks' ? 'active' : ''}" onclick="W.setView('benchmarks')">${IC.chart}<span>Benchmarks</span></button>
             </div>
           </aside>
@@ -1102,6 +1106,7 @@
     hideTray: () => send('hide_to_tray'),
     dismissError: () => send('dismiss_error'),
     startRec: () => send('start_recording'),
+    recordNow: () => { ui.view = 'meetings'; ui.tab = 'document'; send('start_recording'); },
     togglePause: () => send('toggle_pause'),
     stopRec: () => send('stop_recording'),
     cycleMode: () => send('cycle_capture_mode'),

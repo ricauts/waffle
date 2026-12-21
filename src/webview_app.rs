@@ -15,7 +15,7 @@ use crate::brand::{build_tao_window_icon, APP_NAME, APP_TAGLINE};
 use crate::call_names::{CallNameWatcher, SpeakerNameTimeline};
 use crate::config::{load_config, save_config};
 use crate::echo_dedup::insert_with_echo_dedup;
-use crate::glass::{apply_window_glass, GlassStyle};
+use crate::glass::{apply_window_glass, set_window_rect_win32, GlassStyle};
 use crate::ics::{fetch_ics_url, find_current_scheduled_event, load_ics_file, ScheduledEvent};
 use crate::memory::{MemoryKind, MemoryVault};
 use crate::models::{
@@ -42,7 +42,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tao::dpi::{LogicalSize, PhysicalPosition};
+use tao::dpi::LogicalSize;
 use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
@@ -435,8 +435,10 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
 
     if launch_mini {
         wb = wb
-            .with_inner_size(LogicalSize::new(452.0, 146.0))
-            .with_min_inner_size(LogicalSize::new(390.0, 136.0))
+            .with_inner_size(LogicalSize::new(392.0, 62.0))
+            .with_min_inner_size(LogicalSize::new(392.0, 62.0))
+            .with_max_inner_size(LogicalSize::new(392.0, 62.0))
+            .with_resizable(false)
             .with_always_on_top(true);
     } else {
         wb = wb
@@ -445,6 +447,9 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
     }
 
     let window = wb.build(&event_loop)?;
+    if launch_mini {
+        position_nano_pill(&window, true);
+    }
     apply_window_glass(
         &window,
         if launch_mini {
@@ -619,6 +624,46 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                             );
                             let _ = webview.evaluate_script(&js);
                         }
+                        PipelineEvent::StatsDelta { .. } => {
+                            // Never trigger full DOM re-render on telemetry deltas (keeps all buttons & inputs 100% responsive while recording!)
+                            apply_pipeline_event(&state, pev);
+                            let stats_js = {
+                                let s = state.lock().unwrap();
+                                let tid = s
+                                    .recording_meeting_id
+                                    .as_deref()
+                                    .or(s.selected_meeting_id.as_deref());
+                                tid.and_then(|id| s.meetings.iter().find(|m| m.id == id))
+                                    .map(|m| {
+                                        let pct = if m.stats.raw_capture_bytes > 0 {
+                                            (1.0 - m.stats.compressed_upload_bytes as f64
+                                                / m.stats.raw_capture_bytes as f64)
+                                                * 100.0
+                                        } else {
+                                            0.0
+                                        };
+                                        format!(
+                                            "window.__waffleStats && window.__waffleStats({:.0},{:.4});",
+                                            pct.clamp(0.0, 100.0),
+                                            m.stats.estimated_cost_usd
+                                        )
+                                    })
+                            };
+                            if let Some(js) = stats_js {
+                                let _ = webview.evaluate_script(&js);
+                            }
+                        }
+                        PipelineEvent::StatusMessage(msg) => {
+                            {
+                                let mut s = state.lock().unwrap();
+                                s.status_line = msg.clone();
+                            }
+                            let js = format!(
+                                "window.__waffleStatus && window.__waffleStatus({});",
+                                serde_json::to_string(&msg).unwrap_or_default()
+                            );
+                            let _ = webview.evaluate_script(&js);
+                        }
                         other => {
                             apply_pipeline_event(&state, other);
                             push_state(&webview, &state);
@@ -785,6 +830,23 @@ fn push_state(webview: &wry::WebView, state: &Arc<Mutex<CoreState>>) {
     let _ = webview.evaluate_script(&script);
 }
 
+fn position_nano_pill(window: &Window, steal_focus: bool) {
+    let scale = window.scale_factor();
+    let phys_w = (392.0 * scale).round() as i32;
+    let phys_h = (62.0 * scale).round() as i32;
+    let (x, y) = if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
+        let sz = mon.size();
+        let pos = mon.position();
+        // Float cleanly at top-center (Dynamic Island style), draggable anywhere
+        let cx = pos.x + ((sz.width as i32 - phys_w) / 2).max(16);
+        let cy = pos.y + (18.0 * scale).round() as i32;
+        (cx, cy)
+    } else {
+        (420, 24)
+    };
+    set_window_rect_win32(window, x, y, phys_w, phys_h, true, steal_focus);
+}
+
 fn switch_window_mode(
     window: &Window,
     state: &Arc<Mutex<CoreState>>,
@@ -805,29 +867,32 @@ fn switch_window_mode(
 
     if mode == "mini" {
         window.set_maximized(false);
+        window.set_resizable(false);
         window.set_always_on_top(true);
-        window.set_min_inner_size(Some(LogicalSize::new(390.0, 136.0)));
-        window.set_inner_size(LogicalSize::new(452.0, 146.0));
-        // Park nicely near top-right/bottom-right if we have a monitor
-        if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
-            let sz = mon.size();
-            let pos = mon.position();
-            let x = pos.x + (sz.width as i32) - 490;
-            let y = pos.y + 42;
-            window.set_outer_position(PhysicalPosition::new(x.max(20), y.max(20)));
-        }
+        window.set_min_inner_size(Some(LogicalSize::new(392.0, 62.0)));
+        window.set_max_inner_size(Some(LogicalSize::new(392.0, 62.0)));
+        window.set_inner_size(LogicalSize::new(392.0, 62.0));
+        position_nano_pill(window, steal_focus);
         apply_window_glass(window, GlassStyle::PopoverAcrylic, dark);
     } else {
         window.set_always_on_top(false);
+        window.set_resizable(true);
+        window.set_max_inner_size::<LogicalSize<f64>>(None);
         window.set_min_inner_size(Some(LogicalSize::new(900.0, 600.0)));
-        window.set_inner_size(LogicalSize::new(1240.0, 800.0));
-        if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
+        let scale = window.scale_factor();
+        let phys_w = (1220.0 * scale).round() as i32;
+        let phys_h = (780.0 * scale).round() as i32;
+        let (x, y) = if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
             let sz = mon.size();
             let pos = mon.position();
-            let x = pos.x + ((sz.width as i32 - 1240) / 2).max(20);
-            let y = pos.y + ((sz.height as i32 - 800) / 2).max(20);
-            window.set_outer_position(PhysicalPosition::new(x, y));
-        }
+            let cx = pos.x + ((sz.width as i32 - phys_w) / 2).max(20);
+            let cy = pos.y + ((sz.height as i32 - phys_h) / 2).max(20);
+            (cx, cy)
+        } else {
+            (80, 60)
+        };
+        window.set_inner_size(LogicalSize::new(1220.0, 780.0));
+        set_window_rect_win32(window, x, y, phys_w, phys_h, false, steal_focus);
         apply_window_glass(window, GlassStyle::DashboardMica, dark);
     }
 
