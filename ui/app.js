@@ -117,10 +117,12 @@
     const colContrast = cs.getPropertyValue('--matcha').trim() || '#46A88C';
     const colIdle = cs.getPropertyValue('--border-strong').trim() || 'rgba(128,128,128,0.28)';
 
-    const bars = S.window_mode === 'mini' ? 16 : BARS;
+    const bars = S.window_mode === 'mini' ? 14 : BARS;
     const offset = BARS - bars;
-    const gap = S.window_mode === 'mini' ? 2.5 : 3;
-    const bw = Math.max(2.2, (rect.width - gap * (bars - 1)) / bars);
+    const gap = S.window_mode === 'mini' ? 3 : 3;
+    const bw = Math.max(2, Math.floor(((rect.width - gap * (bars - 1)) / bars) * 2) / 2);
+    const totalW = bars * bw + (bars - 1) * gap;
+    const startX = (rect.width - totalW) / 2;
     const mid = rect.height / 2;
     const active = S.is_recording && !S.is_paused;
 
@@ -128,9 +130,9 @@
       const mv = micWave[offset + i] || 0;
       const sv = sysWave[offset + i] || 0;
       const e = Math.max(mv, sv);
-      const norm = active ? Math.min(1, Math.max(0.14, e * 10.5)) : 0.14;
-      const hh = Math.max(2, norm * (rect.height * 0.45));
-      const x = i * (bw + gap);
+      const norm = active ? Math.min(1, Math.max(0.16, e * 10.5)) : 0.16;
+      const hh = Math.max(2, norm * (rect.height * 0.44));
+      const x = startX + i * (bw + gap);
       ctx.fillStyle = !active || e < 0.003 ? colIdle : (sv > mv * 1.15 ? colContrast : colBase);
       ctx.beginPath();
       ctx.roundRect(x, mid - hh, bw, hh * 2, 99);
@@ -193,7 +195,7 @@
     send('save_config', updated);
   };
 
-  // ================= NANO TRANSLUCENT GLASS PILL (392×62) =================
+  // ================= NANO TRANSLUCENT GLASS BAR (380×52) =================
   const renderMini = () => {
     const isRec = S.is_recording;
     const isPaused = S.is_paused;
@@ -203,17 +205,17 @@
       <div class="mini-shell">
         <div class="mini-pill" data-drag title="${esc(S.status_line || 'Waffle')}">
           <div class="mini-drag" data-drag>
-            ${WAFFLE_LOGO(24, isRec && !isPaused)}
+            ${WAFFLE_LOGO(22, isRec && !isPaused)}
             ${isRec
               ? `<span class="pill ${isPaused ? 'pill-amber' : 'pill-berry'}" style="padding:2px 8px" data-drag><span class="pulse-dot" style="${isPaused ? 'animation:none;background:var(--amber)' : ''}"></span><span id="liveTimer" style="font-family:var(--font-mono);font-size:11px" data-drag>${fmtTime(liveElapsedMs)}</span></span>`
-              : `<span style="font-weight:700;font-size:13.5px;letter-spacing:-0.025em" data-drag>Waffle</span>`}
+              : `<span style="font-weight:700;font-size:13px;letter-spacing:-0.025em" data-drag>Waffle</span>`}
           </div>
 
-          <div style="display:flex;align-items:center;gap:6px">
+          <div style="display:flex;align-items:center;gap:5px">
             ${!isRec
-              ? `<button class="btn btn-sm btn-record" style="height:28px;padding:0 12px" onclick="W.startRec()">● Rec</button>`
+              ? `<button class="btn btn-sm btn-record" onclick="W.startRec()">● Rec</button>`
               : `<button class="mini-icon-circle" onclick="W.togglePause()" title="${isPaused ? 'Resume' : 'Pause'}">${isPaused ? '▶' : '⏸'}</button>
-                 <button class="btn btn-sm btn-stop" style="height:28px;padding:0 11px" onclick="W.stopRec()">■ Save</button>`}
+                 <button class="btn btn-sm btn-stop" onclick="W.stopRec()">■ Save</button>`}
           </div>
 
           <canvas id="waveCanvas" class="mini-wave"></canvas>

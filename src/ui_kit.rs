@@ -86,7 +86,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             l_text: "#211714",
             l_text_2: "#69554E",
             l_text_3: "#9B867E",
-            l_glass: "linear-gradient(135deg, rgba(255, 250, 247, 0.88), rgba(247, 236, 229, 0.80))",
+            l_glass: "linear-gradient(135deg, rgba(255, 248, 244, 0.48), rgba(248, 236, 228, 0.36))",
 
             l_base_1: "#F47E54",
             l_base_2: "#EB6C42",
@@ -109,7 +109,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             d_text: "#FDF6F2",
             d_text_2: "#BFA99F",
             d_text_3: "#857168",
-            d_glass: "linear-gradient(135deg, rgba(34, 27, 24, 0.85), rgba(20, 16, 15, 0.79))",
+            d_glass: "linear-gradient(135deg, rgba(28, 22, 19, 0.54), rgba(18, 14, 13, 0.44))",
 
             d_base_1: "#FFB28C",
             d_base_2: "#FF8C61",
@@ -139,7 +139,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             l_text: "#1D1512",
             l_text_2: "#665048",
             l_text_3: "#988077",
-            l_glass: "linear-gradient(135deg, rgba(255, 248, 244, 0.88), rgba(244, 230, 222, 0.80))",
+            l_glass: "linear-gradient(135deg, rgba(255, 246, 242, 0.48), rgba(244, 230, 222, 0.36))",
 
             l_base_1: "#F26835",
             l_base_2: "#E85A26",
@@ -162,7 +162,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             d_text: "#FAF4F0",
             d_text_2: "#BBA89E",
             d_text_3: "#827067",
-            d_glass: "linear-gradient(135deg, rgba(32, 27, 24, 0.85), rgba(18, 16, 15, 0.79))",
+            d_glass: "linear-gradient(135deg, rgba(28, 23, 21, 0.54), rgba(18, 15, 14, 0.44))",
 
             d_base_1: "#FF8A59",
             d_base_2: "#F26835",
@@ -192,7 +192,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             l_text: "#111113",
             l_text_2: "#52525B",
             l_text_3: "#71717A",
-            l_glass: "linear-gradient(135deg, rgba(255, 255, 255, 0.88), rgba(244, 244, 245, 0.80))",
+            l_glass: "linear-gradient(135deg, rgba(255, 255, 255, 0.48), rgba(244, 244, 245, 0.36))",
 
             l_base_1: "#FF8B42",
             l_base_2: "#F46A1F",
@@ -215,7 +215,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             d_text: "#FAFAFA",
             d_text_2: "#A1A1AA",
             d_text_3: "#71717A",
-            d_glass: "linear-gradient(135deg, rgba(28, 28, 33, 0.85), rgba(16, 16, 19, 0.79))",
+            d_glass: "linear-gradient(135deg, rgba(24, 24, 28, 0.54), rgba(16, 16, 19, 0.44))",
 
             d_base_1: "#FFA45B",
             d_base_2: "#FF7A2F",
@@ -515,14 +515,34 @@ body.theme-light .btn-record { color: #FFFFFF; }
 }
 .palette-card:hover, .choice-card:hover { transform: translateY(-2px); }
 
-/* Nano Glass Pill — Ultra-Sleek Full Capsule */
+/* Nano Glass Bar — Flush edge-to-edge with Win11 DWM rounded corners & real Acrylic blur */
+.mini-shell {
+  padding: 0 !important;
+}
 .mini-pill {
-  border-radius: var(--radius-pill);
-  border-width: 1.5px;
-  padding: 0 12px;
-  background-image:
-    radial-gradient(140px 58px at 14% 50%, var(--primary-soft), transparent 78%),
-    var(--glass-bg);
+  border-radius: 8px !important;
+  border: none !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px var(--border) !important;
+  padding: 0 12px !important;
+  gap: 10px !important;
+  background: var(--glass-bg) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+body.theme-dark .mini-pill {
+  box-shadow: inset 0 1px 0 rgba(255, 230, 215, 0.14), inset 0 0 0 1px rgba(255, 224, 208, 0.11) !important;
+}
+.mini-pill::before {
+  display: none !important;
+}
+.mini-pill .btn-record, .mini-pill .btn-stop {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 12px;
+  box-shadow: 0 2px 8px var(--primary-soft) !important;
+}
+.mini-pill .btn-record:hover:not(:disabled) {
+  transform: translateY(-0.5px);
 }
 
 /* Funky Empty Hero Accent Badge */
