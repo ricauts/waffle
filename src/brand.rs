@@ -1,15 +1,16 @@
 #![allow(dead_code)]
-//! Waffle — Open-Source Brand Identity & Pure-Rust Antialiased Bézier RGBA Icon Generator.
+//! Waffle — Open-Source Brand Identity & Pure-Rust HiDPI Supersampled Bézier RGBA Icon Generator.
 //!
-//! Renders the exact single-path "Bouncy Wave W" logo (Sunset Apricot `#FF8C61`) with 4x4
-//! supersampled antialiasing for crisp Windows taskbar & system tray icons (zero image-crate bloat).
+//! Renders the official single-path "Bouncy Wave W" mark (Sunset Apricot `#FF8C61`) inside a sleek
+//! dark espresso squircle app tile with 4x4 supersampled antialiasing at 128x128 for razor-sharp
+//! Windows 11 HiDPI Taskbar, Alt-Tab, and System Tray icons.
 
 pub const APP_NAME: &str = "Waffle";
 pub const APP_TAGLINE: &str = "Capture the waffle. Keep the good bits.";
 
-/// Generate a crisp 64x64 RGBA icon of Waffle's single-path Bouncy Wave W mark.
+/// Generate a crisp HiDPI 128x128 RGBA app icon for Windows Taskbar & System Tray.
 pub fn build_waffle_icon_rgba() -> (Vec<u8>, u32, u32) {
-    let size = 64usize;
+    let size = 128usize;
     let mut rgba = vec![0u8; size * size * 4];
 
     // Exact cubic Bézier segments of our single-path Bouncy Wave W (120x120 viewBox, rotated -6 deg)
@@ -37,15 +38,15 @@ pub fn build_waffle_icon_rgba() -> (Vec<u8>, u32, u32) {
 
     let angle = -6.0_f32.to_radians();
     let (sin_a, cos_a) = angle.sin_cos();
-    let rot = |x: f32, y: f32| -> (f32, f32) {
-        let dx = x - 60.0;
-        let dy = y - 60.0;
+    let transform_w = |x: f32, y: f32| -> (f32, f32) {
+        let dx = (x - 60.0) * 0.72;
+        let dy = (y - 60.0) * 0.72;
         (60.0 + dx * cos_a - dy * sin_a, 60.0 + dx * sin_a + dy * cos_a)
     };
 
-    let mut poly: Vec<(f32, f32)> = Vec::with_capacity(segments.len() * 14);
+    let mut poly: Vec<(f32, f32)> = Vec::with_capacity(segments.len() * 16);
     for &(p0, p1, p2, p3) in segments {
-        let steps = 14usize;
+        let steps = 16usize;
         for i in 0..steps {
             let t = i as f32 / steps as f32;
             let u = 1.0 - t;
@@ -57,40 +58,67 @@ pub fn build_waffle_icon_rgba() -> (Vec<u8>, u32, u32) {
                 + 3.0 * u * u * t * p1.1
                 + 3.0 * u * t * t * p2.1
                 + t * t * t * p3.1;
-            poly.push(rot(x, y));
+            poly.push(transform_w(x, y));
         }
     }
 
-    // Sunset Apricot primary fill (#FF8C61 -> subtle warm depth to #EC6B42)
     let scale = 120.0 / size as f32;
     for py in 0..size {
         for px in 0..size {
-            let mut hits = 0u32;
+            let mut r_acc = 0.0_f32;
+            let mut g_acc = 0.0_f32;
+            let mut b_acc = 0.0_f32;
+            let mut a_acc = 0.0_f32;
+
             for sy in 0..4 {
                 for sx in 0..4 {
                     let x = (px as f32 + (sx as f32 + 0.5) * 0.25) * scale;
                     let y = (py as f32 + (sy as f32 + 0.5) * 0.25) * scale;
-                    if point_in_poly(x, y, &poly) {
-                        hits += 1;
+
+                    // Outer rounded squircle app tile (4..116, radius 26)
+                    let d_tile = sd_rounded_rect(x - 60.0, y - 60.0, 56.0, 56.0, 26.0);
+                    if d_tile <= 0.0 {
+                        a_acc += 1.0;
+                        if point_in_poly(x, y, &poly) {
+                            let t = ((y - 20.0) / 80.0).clamp(0.0, 1.0);
+                            r_acc += 255.0 * (1.0 - t) + 235.0 * t;
+                            g_acc += 150.0 * (1.0 - t) + 106.0 * t;
+                            b_acc += 108.0 * (1.0 - t) + 64.0 * t;
+                        } else if d_tile > -2.4 {
+                            // Crisp warm subtle edge highlight
+                            r_acc += 62.0;
+                            g_acc += 48.0;
+                            b_acc += 42.0;
+                        } else {
+                            // Matte warm espresso tile (#1D1715 -> #15110F)
+                            let t = (y / 120.0).clamp(0.0, 1.0);
+                            r_acc += 31.0 * (1.0 - t) + 20.0 * t;
+                            g_acc += 24.0 * (1.0 - t) + 16.0 * t;
+                            b_acc += 22.0 * (1.0 - t) + 15.0 * t;
+                        }
                     }
                 }
             }
-            if hits > 0 {
-                let alpha = ((hits as f32 / 16.0) * 255.0).round() as u8;
-                let t = (py as f32 / size as f32).clamp(0.0, 1.0);
-                let r = (255.0 * (1.0 - t) + 235.0 * t).round() as u8;
-                let g = (146.0 * (1.0 - t) + 108.0 * t).round() as u8;
-                let b = (104.0 * (1.0 - t) + 66.0 * t).round() as u8;
+
+            if a_acc > 0.0 {
                 let idx = (py * size + px) * 4;
-                rgba[idx] = r;
-                rgba[idx + 1] = g;
-                rgba[idx + 2] = b;
-                rgba[idx + 3] = alpha;
+                rgba[idx] = (r_acc / a_acc).round().clamp(0.0, 255.0) as u8;
+                rgba[idx + 1] = (g_acc / a_acc).round().clamp(0.0, 255.0) as u8;
+                rgba[idx + 2] = (b_acc / a_acc).round().clamp(0.0, 255.0) as u8;
+                rgba[idx + 3] = ((a_acc / 16.0) * 255.0).round().clamp(0.0, 255.0) as u8;
             }
         }
     }
 
     (rgba, size as u32, size as u32)
+}
+
+fn sd_rounded_rect(px: f32, py: f32, bx: f32, by: f32, r: f32) -> f32 {
+    let qx = px.abs() - (bx - r);
+    let qy = py.abs() - (by - r);
+    let out = (qx.max(0.0).powi(2) + qy.max(0.0).powi(2)).sqrt();
+    let inside = qx.max(qy).min(0.0);
+    out + inside - r
 }
 
 fn point_in_poly(x: f32, y: f32, poly: &[(f32, f32)]) -> bool {

@@ -398,50 +398,53 @@ pub fn render_funky_components_css() -> &'static str {
     radial-gradient(500px 260px at 10% 108%, var(--matcha-soft), transparent 74%);
 }
 
-/* Tactile Funky Pill Buttons */
+/* Pure Flat Editorial Pill Buttons (zero shadows — matches Bouncy Wave W graphic aesthetic) */
 .btn {
   border-radius: var(--radius-pill);
   border-width: 1.5px;
-  transition: transform 0.18s var(--ease-bouncy), background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.16s ease;
+  box-shadow: none !important;
+  transition: transform 0.16s var(--ease-bouncy), background-color 0.14s ease, border-color 0.14s ease;
 }
 .btn:hover:not(:disabled) {
-  transform: translateY(-1px);
-  box-shadow: 0 3px 0 var(--border), var(--shadow-sm);
+  transform: translateY(-0.5px);
+  box-shadow: none !important;
 }
 .btn:active:not(:disabled) {
-  transform: translateY(1px) scale(0.975);
-  box-shadow: none;
+  transform: scale(0.975);
+  box-shadow: none !important;
 }
 .btn-primary {
-  box-shadow: 0 3px 0 rgba(160, 56, 20, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  background: var(--primary);
+  box-shadow: none !important;
 }
 .btn-primary:hover:not(:disabled) {
-  box-shadow: 0 4px 12px var(--primary-soft), 0 3px 0 rgba(160, 56, 20, 0.38);
+  background: var(--primary-hover);
+  box-shadow: none !important;
 }
 .btn-record {
-  background: linear-gradient(135deg, var(--base-1), var(--base-2));
+  background: var(--primary);
   color: #1A110E;
   font-weight: 700;
-  box-shadow: 0 3px 0 rgba(176, 62, 24, 0.36), 0 6px 16px var(--primary-soft);
+  box-shadow: none !important;
 }
 body.theme-light .btn-record { color: #FFFFFF; }
 .btn-record:hover:not(:disabled) {
-  background: linear-gradient(135deg, var(--base-2), var(--base-3));
-  box-shadow: 0 4px 18px var(--primary-soft), 0 3px 0 rgba(176, 62, 24, 0.42);
+  background: var(--primary-hover);
+  box-shadow: none !important;
 }
 
-/* Plush Squircle Cards & Interactive Elevation */
+/* Pure Flat Squircle Cards — crisp tonal fill + clean hairline border, zero shadows */
 .card {
   border-radius: var(--radius-xl);
   border-width: 1.5px;
-  box-shadow: 0 2px 0 var(--border), var(--shadow-sm);
+  box-shadow: none !important;
 }
 .rec-bar {
   border-radius: var(--radius-pill);
   padding: 9px 14px;
 }
 
-/* Groovy Capsule Tabs */
+/* Flat Capsule Tabs */
 .segmented {
   border-radius: var(--radius-pill);
   padding: 4px;
@@ -450,16 +453,16 @@ body.theme-light .btn-record { color: #FFFFFF; }
 .seg-btn {
   border-radius: var(--radius-pill);
   padding: 5px 14px;
-  transition: all 0.18s var(--ease-bouncy);
+  transition: all 0.16s var(--ease-bouncy);
 }
 .seg-btn.active {
   background: var(--bg-surface);
   color: var(--primary);
   border-color: var(--border);
-  box-shadow: 0 2px 0 var(--border), var(--shadow-xs);
+  box-shadow: none !important;
 }
 
-/* Bouncy Sidebar Nav Pills */
+/* Flat Sidebar Nav Pills */
 .nav-item {
   border-radius: var(--radius-pill);
   padding: 8px 12px;
@@ -469,13 +472,13 @@ body.theme-light .btn-record { color: #FFFFFF; }
 .nav-item.active {
   border-width: 1.5px;
   border-color: var(--border-strong);
-  box-shadow: 0 2px 0 var(--border);
+  box-shadow: none !important;
 }
 .nav-item.active::before {
   display: none;
 }
 
-/* Squishy Overshoot Switch */
+/* Flat Squishy Switch */
 .switch {
   width: 42px;
   height: 24px;
@@ -486,6 +489,7 @@ body.theme-light .btn-record { color: #FFFFFF; }
   height: 18px;
   top: 1.5px;
   left: 2px;
+  box-shadow: none !important;
   transition: transform 0.26s var(--ease-bouncy);
 }
 .switch.on::after { transform: translateX(18px); }
@@ -498,7 +502,7 @@ body.theme-light .btn-record { color: #FFFFFF; }
 }
 .turn-row:hover .avatar { transform: rotate(2deg) scale(1.06); }
 
-/* Plush Inputs & Palette Cards */
+/* Flat Inputs & Palette Cards */
 .input, .select, .textarea {
   border-radius: var(--radius-md);
   border-width: 1.5px;
@@ -511,9 +515,10 @@ body.theme-light .btn-record { color: #FFFFFF; }
 .palette-card, .choice-card, .provider-card {
   border-radius: var(--radius-lg);
   border-width: 1.5px;
-  transition: transform 0.18s var(--ease-bouncy), border-color 0.14s ease, background-color 0.14s ease;
+  box-shadow: none !important;
+  transition: transform 0.16s var(--ease-bouncy), border-color 0.14s ease, background-color 0.14s ease;
 }
-.palette-card:hover, .choice-card:hover { transform: translateY(-2px); }
+.palette-card:hover, .choice-card:hover { transform: translateY(-1px); }
 
 /* Nano Glass Bar — Flush edge-to-edge with Win11 DWM rounded corners & real Acrylic blur */
 .mini-shell {
@@ -522,7 +527,7 @@ body.theme-light .btn-record { color: #FFFFFF; }
 .mini-pill {
   border-radius: 8px !important;
   border: none !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 0 0 1px var(--border) !important;
+  box-shadow: inset 0 0 0 1px var(--border) !important;
   padding: 0 12px !important;
   gap: 10px !important;
   background: var(--glass-bg) !important;
@@ -530,7 +535,7 @@ body.theme-light .btn-record { color: #FFFFFF; }
   -webkit-backdrop-filter: none !important;
 }
 body.theme-dark .mini-pill {
-  box-shadow: inset 0 1px 0 rgba(255, 230, 215, 0.14), inset 0 0 0 1px rgba(255, 224, 208, 0.11) !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 224, 208, 0.11) !important;
 }
 .mini-pill::before {
   display: none !important;
@@ -539,23 +544,26 @@ body.theme-dark .mini-pill {
   height: 30px;
   padding: 0 13px;
   font-size: 12px;
-  box-shadow: 0 2px 8px var(--primary-soft) !important;
+  box-shadow: none !important;
 }
 .mini-pill .btn-record:hover:not(:disabled) {
   transform: translateY(-0.5px);
 }
 
-/* Funky Empty Hero Accent Badge */
+/* Flat Empty Hero Accent Badge */
 .waffle-hero-badge {
   width: 68px;
   height: 68px;
   border-radius: 22px;
   background: var(--primary-soft);
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid var(--border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 4px 0 var(--border);
+  box-shadow: none !important;
+}
+.meeting-row.active, .cal-grid-wrap, .cal-event:hover, .toast, .onboard-modal, .dot.on {
+  box-shadow: none !important;
 }
 "#
 }
