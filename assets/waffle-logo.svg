@@ -1,24 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <defs>
-    <linearGradient id="waffleGold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#F6C667"/>
-      <stop offset="55%" stop-color="#E09F3E"/>
-      <stop offset="100%" stop-color="#B86E22"/>
-    </linearGradient>
-    <linearGradient id="sageBand" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#5EC2A6"/>
-      <stop offset="100%" stop-color="#2D7E68"/>
-    </linearGradient>
-  </defs>
-  <path d="M22 66 C22 26, 106 26, 106 66" fill="none" stroke="url(#sageBand)" stroke-width="8.5" stroke-linecap="round"/>
-  <rect x="12" y="53" width="14" height="31" rx="7" fill="url(#sageBand)"/>
-  <rect x="102" y="53" width="14" height="31" rx="7" fill="url(#sageBand)"/>
-  <rect x="26" y="34" width="76" height="76" rx="19" fill="url(#waffleGold)" stroke="#8A4D16" stroke-width="3.5"/>
-  <path d="M46 38 L46 106 M64 38 L64 106 M82 38 L82 106 M30 56 L98 56 M30 74 L98 74 M30 92 L98 92" stroke="#7A4110" stroke-opacity="0.22" stroke-width="2"/>
-  <circle cx="51" cy="64" r="10" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/>
-  <circle cx="53.5" cy="63" r="4.2" fill="#18130F"/>
-  <circle cx="77" cy="62" r="12" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/>
-  <circle cx="75" cy="61" r="4.8" fill="#18130F"/>
-  <path d="M54 85 Q64 94 76 83" fill="none" stroke="#18130F" stroke-width="3.2" stroke-linecap="round"/>
-  <circle cx="82" cy="95" r="5.5" fill="#E05A5A" stroke="#18130F" stroke-width="2"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="128" height="128">
+  <g transform="rotate(-6 60 60)">
+    <path d="M 19 45 C 8 49, 8 73, 19 88 C 29 101, 45 104, 55 95 C 57 93, 58.6 90, 59.6 87.2 C 59.8 78, 58.5 67, 54.8 57.5 C 54.4 56.5, 55.2 56.2, 55.7 57.2 C 59.9 66.2, 61.5 76.8, 61.4 86.2 C 64.5 95.8, 74 102, 86 98.5 C 101 94, 110 74, 111 50 C 112 30, 102 17, 89 19 C 78 21, 73.2 33, 72.6 46.8 C 72.5 57.5, 74.2 68.5, 78.8 75.5 C 79.3 76.2, 78.5 76.8, 77.9 76.0 C 72.6 69.2, 70.6 58.2, 70.7 46.8 C 70.1 30, 61.5 17, 49.5 19 C 38 21, 34.4 36.5, 35.4 51.5 C 36.4 63, 35.8 72.5, 32.8 78.2 C 32.3 79.0, 31.6 78.5, 32.0 77.6 C 34.5 71.8, 34.8 62.5, 33.6 51.8 C 30.2 44.5, 24.5 43, 19 45 Z" fill="#FF8C61"/>
+  </g>
 </svg>

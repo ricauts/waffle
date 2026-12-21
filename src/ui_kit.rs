@@ -1,9 +1,9 @@
 #![allow(dead_code)]
-//! Pure-Rust shadcn/ui + Material UI (MUI) Component Kit & Harmonious Waffle Analogous Theme Engine.
+//! Pure-Rust shadcn/ui + Material UI (MUI) Component Kit & Sunset Apricot Analogous Theme Engine.
 //!
 //! Zero React, zero Node.js, zero npm.
-//! Color Architecture: Each palette uses a fluent 4-step analogous base gradient + 1-2 deliberate
-//! contrast accents, tuned specifically for the Waffle brand across Dark & Light surfaces.
+//! Color Architecture: Each palette uses a fluent 3-4 step analogous orange/apricot base gradient
+//! + 2 disciplined contrast accents (Eucalyptus Mint for live/ready, Warm Crimson for recording/errors).
 
 use serde::Serialize;
 
@@ -12,10 +12,9 @@ pub struct WafflePalette {
     pub id: &'static str,
     pub name: &'static str,
     pub subtitle: &'static str,
-    /// Visual swatch preview: 3-step base gradient + 2 contrast accents
     pub swatches: [&'static str; 5],
 
-    // Light surfaces (tinted to match the palette base so everything feels cohesive!)
+    // Light surfaces
     pub l_canvas: &'static str,
     pub l_sidebar: &'static str,
     pub l_titlebar: &'static str,
@@ -29,10 +28,10 @@ pub struct WafflePalette {
     pub l_text_3: &'static str,
     pub l_glass: &'static str,
 
-    // Light analogous gradient (4 harmonious steps) + 2 contrast colors
-    pub l_base_1: &'static str, // brightest ramp step
-    pub l_base_2: &'static str, // primary accent
-    pub l_base_3: &'static str, // hover / deeper accent
+    // Light analogous gradient + 2 contrast colors
+    pub l_base_1: &'static str,
+    pub l_base_2: &'static str,
+    pub l_base_3: &'static str,
     pub l_base_soft: &'static str,
     pub l_contrast_ok: &'static str,
     pub l_contrast_ok_soft: &'static str,
@@ -40,7 +39,7 @@ pub struct WafflePalette {
     pub l_contrast_rec_soft: &'static str,
     pub l_ring: &'static str,
 
-    // Dark surfaces (harmonious deep base tint)
+    // Dark surfaces
     pub d_canvas: &'static str,
     pub d_sidebar: &'static str,
     pub d_titlebar: &'static str,
@@ -66,167 +65,167 @@ pub struct WafflePalette {
     pub d_ring: &'static str,
 }
 
-/// Curated harmonious palettes: 4-step analogous base gradient + 2 restrained contrast accents.
+/// Curated harmonious orange-family palettes: analogous base ramp + 2 restrained contrast accents.
 pub fn coolors_palettes() -> &'static [WafflePalette] {
     &[
-        // 1. GOLDEN WAFFLE (Default) — Espresso-to-Honey analogous ramp + Sage Mint & Spiced Berry contrasts
+        // 1. SUNSET APRICOT (Default) — Soft Peach -> Apricot -> Burnt Coral + Eucalyptus Mint
         WafflePalette {
-            id: "waffle",
-            name: "Golden Waffle",
-            subtitle: "Honey · Maple · Espresso + Sage",
-            swatches: ["#F6C667", "#E09F3E", "#B86E22", "#46A88C", "#E05A5A"],
+            id: "apricot",
+            name: "Sunset Apricot",
+            subtitle: "Peach · Apricot · Coral + Mint",
+            swatches: ["#FFB894", "#FF8C61", "#D95B34", "#5EC6A2", "#FDF7F3"],
 
-            l_canvas: "rgba(251, 248, 243, 0.97)",
-            l_sidebar: "rgba(244, 237, 226, 0.90)",
-            l_titlebar: "rgba(248, 243, 235, 0.93)",
+            l_canvas: "rgba(253, 247, 243, 0.97)",
+            l_sidebar: "rgba(247, 236, 229, 0.90)",
+            l_titlebar: "rgba(250, 242, 237, 0.93)",
             l_surface: "#FFFFFF",
-            l_subtle: "#F3ECE0",
-            l_hover: "#EAE0CF",
-            l_border: "rgba(78, 53, 27, 0.11)",
-            l_border_strong: "rgba(78, 53, 27, 0.21)",
-            l_text: "#1F1711",
-            l_text_2: "#635446",
-            l_text_3: "#948372",
-            l_glass: "linear-gradient(135deg, rgba(255, 252, 247, 0.86), rgba(245, 238, 226, 0.78))",
+            l_subtle: "#F5EAE3",
+            l_hover: "#ECDCD2",
+            l_border: "rgba(86, 48, 34, 0.10)",
+            l_border_strong: "rgba(86, 48, 34, 0.20)",
+            l_text: "#211714",
+            l_text_2: "#69554E",
+            l_text_3: "#9B867E",
+            l_glass: "linear-gradient(135deg, rgba(255, 250, 247, 0.88), rgba(247, 236, 229, 0.80))",
 
-            l_base_1: "#E5A542",
-            l_base_2: "#C87D1D",
-            l_base_3: "#A86212",
-            l_base_soft: "rgba(200, 125, 29, 0.12)",
-            l_contrast_ok: "#237A63",
-            l_contrast_ok_soft: "rgba(35, 122, 99, 0.12)",
-            l_contrast_rec: "#C93B3B",
-            l_contrast_rec_soft: "rgba(201, 59, 59, 0.11)",
-            l_ring: "rgba(200, 125, 29, 0.26)",
+            l_base_1: "#F47E54",
+            l_base_2: "#EB6C42",
+            l_base_3: "#CC4E26",
+            l_base_soft: "rgba(235, 108, 66, 0.12)",
+            l_contrast_ok: "#267A62",
+            l_contrast_ok_soft: "rgba(38, 122, 98, 0.12)",
+            l_contrast_rec: "#D13B3E",
+            l_contrast_rec_soft: "rgba(209, 59, 62, 0.11)",
+            l_ring: "rgba(235, 108, 66, 0.28)",
 
-            d_canvas: "rgba(18, 15, 12, 0.96)",
-            d_sidebar: "rgba(24, 19, 15, 0.92)",
-            d_titlebar: "rgba(21, 17, 13, 0.94)",
-            d_surface: "rgba(32, 26, 21, 0.95)",
-            d_subtle: "rgba(42, 34, 27, 0.84)",
-            d_hover: "rgba(56, 45, 36, 0.90)",
-            d_border: "rgba(246, 212, 160, 0.095)",
-            d_border_strong: "rgba(246, 212, 160, 0.18)",
-            d_text: "#FAF5EE",
-            d_text_2: "#B9AA9A",
-            d_text_3: "#7E7062",
-            d_glass: "linear-gradient(135deg, rgba(30, 24, 19, 0.84), rgba(18, 14, 11, 0.78))",
+            d_canvas: "rgba(20, 16, 15, 0.96)",
+            d_sidebar: "rgba(26, 21, 19, 0.92)",
+            d_titlebar: "rgba(22, 18, 16, 0.94)",
+            d_surface: "rgba(35, 28, 25, 0.95)",
+            d_subtle: "rgba(46, 37, 33, 0.84)",
+            d_hover: "rgba(60, 48, 43, 0.90)",
+            d_border: "rgba(255, 206, 184, 0.095)",
+            d_border_strong: "rgba(255, 206, 184, 0.18)",
+            d_text: "#FDF6F2",
+            d_text_2: "#BFA99F",
+            d_text_3: "#857168",
+            d_glass: "linear-gradient(135deg, rgba(34, 27, 24, 0.85), rgba(20, 16, 15, 0.79))",
 
-            d_base_1: "#F6C667",
-            d_base_2: "#E09F3E",
-            d_base_3: "#C47D24",
-            d_base_soft: "rgba(224, 159, 62, 0.15)",
-            d_contrast_ok: "#46A88C",
-            d_contrast_ok_soft: "rgba(70, 168, 140, 0.15)",
-            d_contrast_rec: "#E05A5A",
-            d_contrast_rec_soft: "rgba(224, 90, 90, 0.16)",
-            d_ring: "rgba(224, 159, 62, 0.32)",
+            d_base_1: "#FFB28C",
+            d_base_2: "#FF8C61",
+            d_base_3: "#E3683E",
+            d_base_soft: "rgba(255, 140, 97, 0.15)",
+            d_contrast_ok: "#65CCA8",
+            d_contrast_ok_soft: "rgba(101, 204, 168, 0.15)",
+            d_contrast_rec: "#F05D5E",
+            d_contrast_rec_soft: "rgba(240, 93, 94, 0.16)",
+            d_ring: "rgba(255, 140, 97, 0.34)",
         },
-        // 2. MATCHA WAFFLE — 4-step Botanical Eucalyptus/Sage gradient + Warm Honey & Terracotta contrasts
+        // 2. PERSIMMON & BLUSH — Reference poster warm burnt orange + soft blush & sage teal
         WafflePalette {
-            id: "matcha",
-            name: "Matcha Waffle",
-            subtitle: "Sage · Eucalyptus · Pine + Honey",
-            swatches: ["#A3C9A8", "#5E9A80", "#356856", "#E09F3E", "#D96B52"],
+            id: "persimmon",
+            name: "Persimmon & Blush",
+            subtitle: "Coral · Persimmon · Rust + Sage",
+            swatches: ["#FF9B70", "#F26835", "#C94318", "#3FC4A2", "#FAF0EA"],
 
-            l_canvas: "rgba(246, 249, 246, 0.97)",
-            l_sidebar: "rgba(235, 242, 237, 0.90)",
-            l_titlebar: "rgba(241, 246, 242, 0.93)",
+            l_canvas: "rgba(250, 240, 234, 0.97)",
+            l_sidebar: "rgba(244, 230, 222, 0.90)",
+            l_titlebar: "rgba(247, 235, 228, 0.93)",
             l_surface: "#FFFFFF",
-            l_subtle: "#E8F0EA",
-            l_hover: "#DCE7DF",
-            l_border: "rgba(38, 72, 58, 0.11)",
-            l_border_strong: "rgba(38, 72, 58, 0.21)",
-            l_text: "#14201B",
-            l_text_2: "#4B6057",
-            l_text_3: "#7B9087",
-            l_glass: "linear-gradient(135deg, rgba(250, 253, 250, 0.86), rgba(235, 243, 237, 0.78))",
+            l_subtle: "#F2E4DC",
+            l_hover: "#E8D5CA",
+            l_border: "rgba(92, 42, 24, 0.10)",
+            l_border_strong: "rgba(92, 42, 24, 0.20)",
+            l_text: "#1D1512",
+            l_text_2: "#665048",
+            l_text_3: "#988077",
+            l_glass: "linear-gradient(135deg, rgba(255, 248, 244, 0.88), rgba(244, 230, 222, 0.80))",
 
-            l_base_1: "#5E9A80",
-            l_base_2: "#3B7A64",
-            l_base_3: "#2B5E4C",
-            l_base_soft: "rgba(59, 122, 100, 0.12)",
-            l_contrast_ok: "#C87D1D",
-            l_contrast_ok_soft: "rgba(200, 125, 29, 0.13)",
-            l_contrast_rec: "#C9533B",
-            l_contrast_rec_soft: "rgba(201, 83, 59, 0.12)",
-            l_ring: "rgba(59, 122, 100, 0.26)",
+            l_base_1: "#F26835",
+            l_base_2: "#E85A26",
+            l_base_3: "#C94318",
+            l_base_soft: "rgba(232, 90, 38, 0.12)",
+            l_contrast_ok: "#1E7F66",
+            l_contrast_ok_soft: "rgba(30, 127, 102, 0.12)",
+            l_contrast_rec: "#C93338",
+            l_contrast_rec_soft: "rgba(201, 51, 56, 0.11)",
+            l_ring: "rgba(232, 90, 38, 0.28)",
 
-            d_canvas: "rgba(13, 18, 16, 0.96)",
-            d_sidebar: "rgba(17, 24, 21, 0.92)",
-            d_titlebar: "rgba(15, 21, 18, 0.94)",
-            d_surface: "rgba(23, 32, 28, 0.95)",
-            d_subtle: "rgba(31, 43, 38, 0.84)",
-            d_hover: "rgba(42, 56, 50, 0.90)",
-            d_border: "rgba(163, 201, 168, 0.10)",
-            d_border_strong: "rgba(163, 201, 168, 0.19)",
-            d_text: "#F2F7F4",
-            d_text_2: "#9FB5AA",
-            d_text_3: "#687E74",
-            d_glass: "linear-gradient(135deg, rgba(22, 31, 27, 0.84), rgba(13, 19, 16, 0.78))",
+            d_canvas: "rgba(20, 18, 17, 0.96)",
+            d_sidebar: "rgba(26, 23, 21, 0.92)",
+            d_titlebar: "rgba(22, 20, 18, 0.94)",
+            d_surface: "rgba(34, 30, 28, 0.95)",
+            d_subtle: "rgba(45, 39, 36, 0.84)",
+            d_hover: "rgba(58, 50, 46, 0.90)",
+            d_border: "rgba(255, 210, 190, 0.095)",
+            d_border_strong: "rgba(255, 210, 190, 0.18)",
+            d_text: "#FAF4F0",
+            d_text_2: "#BBA89E",
+            d_text_3: "#827067",
+            d_glass: "linear-gradient(135deg, rgba(32, 27, 24, 0.85), rgba(18, 16, 15, 0.79))",
 
-            d_base_1: "#95C9AE",
-            d_base_2: "#5FA88A",
-            d_base_3: "#44876C",
-            d_base_soft: "rgba(95, 168, 138, 0.16)",
-            d_contrast_ok: "#E5A946",
-            d_contrast_ok_soft: "rgba(229, 169, 70, 0.16)",
-            d_contrast_rec: "#E0725B",
-            d_contrast_rec_soft: "rgba(224, 114, 91, 0.17)",
-            d_ring: "rgba(95, 168, 138, 0.32)",
+            d_base_1: "#FF8A59",
+            d_base_2: "#F26835",
+            d_base_3: "#D44B1D",
+            d_base_soft: "rgba(242, 104, 53, 0.16)",
+            d_contrast_ok: "#3FC4A2",
+            d_contrast_ok_soft: "rgba(63, 196, 162, 0.15)",
+            d_contrast_rec: "#F0565B",
+            d_contrast_rec_soft: "rgba(240, 86, 91, 0.16)",
+            d_ring: "rgba(242, 104, 53, 0.34)",
         },
-        // 3. MAPLE SLATE — 4-step Warm Charcoal-to-Stone monochrome ramp + Golden Honey & Berry contrasts
+        // 3. TANGERINE & OBSIDIAN — Crisp neutral obsidian/milk + juicy tangerine orange
         WafflePalette {
-            id: "slate",
-            name: "Maple Slate",
-            subtitle: "Stone · Graphite · Ink + Honey",
-            swatches: ["#A8A29E", "#78716C", "#44403C", "#E09F3E", "#E05A5A"],
+            id: "tangerine",
+            name: "Tangerine & Obsidian",
+            subtitle: "Tangerine · Amber · Obsidian + Mint",
+            swatches: ["#FFA963", "#FF7A2F", "#D9530E", "#2DD4BF", "#18181B"],
 
-            l_canvas: "rgba(249, 249, 248, 0.97)",
-            l_sidebar: "rgba(242, 241, 239, 0.90)",
-            l_titlebar: "rgba(246, 245, 243, 0.93)",
+            l_canvas: "rgba(250, 250, 250, 0.97)",
+            l_sidebar: "rgba(244, 244, 245, 0.90)",
+            l_titlebar: "rgba(248, 248, 249, 0.93)",
             l_surface: "#FFFFFF",
-            l_subtle: "#F0EFEA",
-            l_hover: "#E6E4DE",
-            l_border: "rgba(28, 25, 23, 0.095)",
-            l_border_strong: "rgba(28, 25, 23, 0.18)",
-            l_text: "#181715",
-            l_text_2: "#57534E",
-            l_text_3: "#8C8680",
-            l_glass: "linear-gradient(135deg, rgba(255, 255, 255, 0.86), rgba(244, 243, 240, 0.78))",
+            l_subtle: "#F4F4F5",
+            l_hover: "#E4E4E7",
+            l_border: "rgba(24, 24, 27, 0.095)",
+            l_border_strong: "rgba(24, 24, 27, 0.18)",
+            l_text: "#111113",
+            l_text_2: "#52525B",
+            l_text_3: "#71717A",
+            l_glass: "linear-gradient(135deg, rgba(255, 255, 255, 0.88), rgba(244, 244, 245, 0.80))",
 
-            l_base_1: "#57534E",
-            l_base_2: "#292524",
-            l_base_3: "#1C1917",
-            l_base_soft: "rgba(41, 37, 36, 0.09)",
-            l_contrast_ok: "#C87D1D",
-            l_contrast_ok_soft: "rgba(200, 125, 29, 0.13)",
-            l_contrast_rec: "#C93B3B",
-            l_contrast_rec_soft: "rgba(201, 59, 59, 0.11)",
-            l_ring: "rgba(200, 125, 29, 0.25)",
+            l_base_1: "#FF8B42",
+            l_base_2: "#F46A1F",
+            l_base_3: "#D4520B",
+            l_base_soft: "rgba(244, 106, 31, 0.12)",
+            l_contrast_ok: "#0F766E",
+            l_contrast_ok_soft: "rgba(15, 118, 110, 0.12)",
+            l_contrast_rec: "#DC2626",
+            l_contrast_rec_soft: "rgba(220, 38, 38, 0.11)",
+            l_ring: "rgba(244, 106, 31, 0.28)",
 
-            d_canvas: "rgba(15, 15, 14, 0.96)",
-            d_sidebar: "rgba(21, 20, 19, 0.92)",
-            d_titlebar: "rgba(18, 17, 16, 0.94)",
-            d_surface: "rgba(28, 27, 25, 0.95)",
-            d_subtle: "rgba(38, 36, 34, 0.84)",
-            d_hover: "rgba(50, 47, 44, 0.90)",
+            d_canvas: "rgba(16, 16, 18, 0.96)",
+            d_sidebar: "rgba(21, 21, 24, 0.92)",
+            d_titlebar: "rgba(18, 18, 21, 0.94)",
+            d_surface: "rgba(28, 28, 32, 0.95)",
+            d_subtle: "rgba(38, 38, 44, 0.84)",
+            d_hover: "rgba(50, 50, 58, 0.90)",
             d_border: "rgba(255, 255, 255, 0.085)",
             d_border_strong: "rgba(255, 255, 255, 0.16)",
-            d_text: "#F7F6F4",
-            d_text_2: "#A8A29E",
-            d_text_3: "#736D68",
-            d_glass: "linear-gradient(135deg, rgba(28, 27, 25, 0.84), rgba(16, 15, 14, 0.78))",
+            d_text: "#FAFAFA",
+            d_text_2: "#A1A1AA",
+            d_text_3: "#71717A",
+            d_glass: "linear-gradient(135deg, rgba(28, 28, 33, 0.85), rgba(16, 16, 19, 0.79))",
 
-            d_base_1: "#F3C16E",
-            d_base_2: "#D99B38",
-            d_base_3: "#B87C22",
-            d_base_soft: "rgba(217, 155, 56, 0.14)",
-            d_contrast_ok: "#46A88C",
-            d_contrast_ok_soft: "rgba(70, 168, 140, 0.15)",
-            d_contrast_rec: "#E05A5A",
-            d_contrast_rec_soft: "rgba(224, 90, 90, 0.16)",
-            d_ring: "rgba(217, 155, 56, 0.30)",
+            d_base_1: "#FFA45B",
+            d_base_2: "#FF7A2F",
+            d_base_3: "#E05E14",
+            d_base_soft: "rgba(255, 122, 47, 0.16)",
+            d_contrast_ok: "#2DD4BF",
+            d_contrast_ok_soft: "rgba(45, 212, 191, 0.15)",
+            d_contrast_rec: "#F87171",
+            d_contrast_rec_soft: "rgba(248, 113, 113, 0.16)",
+            d_ring: "rgba(255, 122, 47, 0.34)",
         },
     ]
 }
@@ -257,8 +256,8 @@ pub fn render_theme_tokens_css() -> String {
               --text-3: {lt3};\n\
               --ink-inv: #FFFFFF;\n\
               --glass-bg: {lgl};\n\
-              --glass-border: rgba(255, 255, 255, 0.78);\n\
-              --glass-outer-stroke: rgba(40, 26, 12, 0.14);\n\
+              --glass-border: rgba(255, 255, 255, 0.80);\n\
+              --glass-outer-stroke: rgba(48, 26, 18, 0.14);\n\
               --base-1: {b1};\n\
               --base-2: {b2};\n\
               --base-3: {b3};\n\
@@ -317,9 +316,9 @@ pub fn render_theme_tokens_css() -> String {
               --text: {dt};\n\
               --text-2: {dt2};\n\
               --text-3: {dt3};\n\
-              --ink-inv: #14100D;\n\
+              --ink-inv: #161210;\n\
               --glass-bg: {dgl};\n\
-              --glass-border: rgba(255, 240, 214, 0.14);\n\
+              --glass-border: rgba(255, 224, 208, 0.14);\n\
               --glass-outer-stroke: rgba(0, 0, 0, 0.55);\n\
               --base-1: {b1};\n\
               --base-2: {b2};\n\
@@ -365,8 +364,212 @@ pub fn render_theme_tokens_css() -> String {
     css
 }
 
+/// Pure-Rust Funky Apricot component CSS primitives (plump pills, tactile micro-lip depth,
+/// spring-overshoot switches, breathing Bouncy Wave W motion, and warm ambient backdrop glow).
+pub fn render_funky_components_css() -> &'static str {
+    r#"
+/* Pure-Rust Funky Apricot Component Primitives (src/ui_kit.rs — Zero React) */
+:root {
+  --ease-bouncy: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
+  --radius-sm: 10px;
+  --radius-md: 13px;
+  --radius-lg: 17px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+}
+
+@keyframes waffleBreathe {
+  0%, 100% { transform: scale(1) rotate(0deg); }
+  50% { transform: scale(1.08) rotate(-4deg); }
+}
+@keyframes pillPopIn {
+  0% { opacity: 0; transform: translateY(6px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.waffle-logo-live { animation: waffleBreathe 2.1s ease-in-out infinite; }
+.funky-pop { animation: pillPopIn 0.24s var(--ease-bouncy) both; }
+
+/* Subtle warm apricot + mint atmospheric canvas glow */
+.dash-shell {
+  background-image:
+    radial-gradient(620px 320px at 88% -8%, var(--primary-soft), transparent 72%),
+    radial-gradient(500px 260px at 10% 108%, var(--matcha-soft), transparent 74%);
+}
+
+/* Tactile Funky Pill Buttons */
+.btn {
+  border-radius: var(--radius-pill);
+  border-width: 1.5px;
+  transition: transform 0.18s var(--ease-bouncy), background-color 0.14s ease, border-color 0.14s ease, box-shadow 0.16s ease;
+}
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 0 var(--border), var(--shadow-sm);
+}
+.btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.975);
+  box-shadow: none;
+}
+.btn-primary {
+  box-shadow: 0 3px 0 rgba(160, 56, 20, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.btn-primary:hover:not(:disabled) {
+  box-shadow: 0 4px 12px var(--primary-soft), 0 3px 0 rgba(160, 56, 20, 0.38);
+}
+.btn-record {
+  background: linear-gradient(135deg, var(--base-1), var(--base-2));
+  color: #1A110E;
+  font-weight: 700;
+  box-shadow: 0 3px 0 rgba(176, 62, 24, 0.36), 0 6px 16px var(--primary-soft);
+}
+body.theme-light .btn-record { color: #FFFFFF; }
+.btn-record:hover:not(:disabled) {
+  background: linear-gradient(135deg, var(--base-2), var(--base-3));
+  box-shadow: 0 4px 18px var(--primary-soft), 0 3px 0 rgba(176, 62, 24, 0.42);
+}
+
+/* Plush Squircle Cards & Interactive Elevation */
+.card {
+  border-radius: var(--radius-xl);
+  border-width: 1.5px;
+  box-shadow: 0 2px 0 var(--border), var(--shadow-sm);
+}
+.rec-bar {
+  border-radius: var(--radius-pill);
+  padding: 9px 14px;
+}
+
+/* Groovy Capsule Tabs */
+.segmented {
+  border-radius: var(--radius-pill);
+  padding: 4px;
+  border-width: 1.5px;
+}
+.seg-btn {
+  border-radius: var(--radius-pill);
+  padding: 5px 14px;
+  transition: all 0.18s var(--ease-bouncy);
+}
+.seg-btn.active {
+  background: var(--bg-surface);
+  color: var(--primary);
+  border-color: var(--border);
+  box-shadow: 0 2px 0 var(--border), var(--shadow-xs);
+}
+
+/* Bouncy Sidebar Nav Pills */
+.nav-item {
+  border-radius: var(--radius-pill);
+  padding: 8px 12px;
+  transition: transform 0.16s var(--ease-bouncy), background-color 0.14s ease, color 0.14s ease;
+}
+.nav-item:hover { transform: translateX(2px); }
+.nav-item.active {
+  border-width: 1.5px;
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 0 var(--border);
+}
+.nav-item.active::before {
+  display: none;
+}
+
+/* Squishy Overshoot Switch */
+.switch {
+  width: 42px;
+  height: 24px;
+  border: 1.5px solid transparent;
+}
+.switch::after {
+  width: 18px;
+  height: 18px;
+  top: 1.5px;
+  left: 2px;
+  transition: transform 0.26s var(--ease-bouncy);
+}
+.switch.on::after { transform: translateX(18px); }
+
+/* Funky Squircle Speaker Avatars */
+.avatar {
+  border-radius: 11px;
+  transform: rotate(-3deg);
+  transition: transform 0.18s var(--ease-bouncy);
+}
+.turn-row:hover .avatar { transform: rotate(2deg) scale(1.06); }
+
+/* Plush Inputs & Palette Cards */
+.input, .select, .textarea {
+  border-radius: var(--radius-md);
+  border-width: 1.5px;
+}
+.search-box {
+  border-radius: var(--radius-pill);
+  border-width: 1.5px;
+  padding: 7px 12px;
+}
+.palette-card, .choice-card, .provider-card {
+  border-radius: var(--radius-lg);
+  border-width: 1.5px;
+  transition: transform 0.18s var(--ease-bouncy), border-color 0.14s ease, background-color 0.14s ease;
+}
+.palette-card:hover, .choice-card:hover { transform: translateY(-2px); }
+
+/* Nano Glass Pill — Ultra-Sleek Full Capsule */
+.mini-pill {
+  border-radius: var(--radius-pill);
+  border-width: 1.5px;
+  padding: 0 12px;
+  background-image:
+    radial-gradient(140px 58px at 14% 50%, var(--primary-soft), transparent 78%),
+    var(--glass-bg);
+}
+
+/* Funky Empty Hero Accent Badge */
+.waffle-hero-badge {
+  width: 68px;
+  height: 68px;
+  border-radius: 22px;
+  background: var(--primary-soft);
+  border: 1.5px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 4px 0 var(--border);
+}
+"#
+}
+
+/// Complete Rust-generated design system stylesheet (palette tokens + funky component primitives).
+pub fn render_design_system_css() -> String {
+    let mut out = render_theme_tokens_css();
+    out.push_str(render_funky_components_css());
+    out
+}
+
+/// Pure-Rust SVG builder for Waffle's official single-path Bouncy Wave W mark.
+pub fn waffle_logo_svg(size_px: u32, live_pulse: bool) -> String {
+    let cls = if live_pulse { " class=\"waffle-logo-live\"" } else { "" };
+    format!(
+        "<svg{cls} viewBox=\"0 0 120 120\" width=\"{s}\" height=\"{s}\" style=\"flex-shrink:0\">\
+         <g transform=\"rotate(-6 60 60)\">\
+         <path d=\"M 19 45 C 8 49, 8 73, 19 88 C 29 101, 45 104, 55 95 C 57 93, 58.6 90, 59.6 87.2 \
+         C 59.8 78, 58.5 67, 54.8 57.5 C 54.4 56.5, 55.2 56.2, 55.7 57.2 \
+         C 59.9 66.2, 61.5 76.8, 61.4 86.2 C 64.5 95.8, 74 102, 86 98.5 \
+         C 101 94, 110 74, 111 50 C 112 30, 102 17, 89 19 C 78 21, 73.2 33, 72.6 46.8 \
+         C 72.5 57.5, 74.2 68.5, 78.8 75.5 C 79.3 76.2, 78.5 76.8, 77.9 76.0 \
+         C 72.6 69.2, 70.6 58.2, 70.7 46.8 C 70.1 30, 61.5 17, 49.5 19 \
+         C 38 21, 34.4 36.5, 35.4 51.5 C 36.4 63, 35.8 72.5, 32.8 78.2 \
+         C 32.3 79.0, 31.6 78.5, 32.0 77.6 C 34.5 71.8, 34.8 62.5, 33.6 51.8 \
+         C 30.2 44.5, 24.5 43, 19 45 Z\" fill=\"var(--primary)\"/>\
+         </g></svg>",
+        cls = cls,
+        s = size_px
+    )
+}
+
 // ============================================================================
-// Pure-Rust Recreations of shadcn/ui & Material UI (MUI) Component Primitives
+// Pure-Rust Recreations of Funky Minimalist shadcn/ui & MUI Component Primitives
 // ============================================================================
 
 pub fn escape_html(input: &str) -> String {
@@ -476,16 +679,59 @@ pub fn linear_progress(percent: u8) -> String {
     )
 }
 
+pub fn funky_card(title: Option<&str>, body_html: &str) -> String {
+    let head = title
+        .map(|t| format!("<div class=\"ui-card-head\"><div class=\"ui-card-title\">{}</div></div>", escape_html(t)))
+        .unwrap_or_default();
+    format!("<section class=\"card funky-pop\">{}{}</section>", head, body_html)
+}
+
+pub fn stat_tile(label: &str, value: &str, footnote: &str, accent_var: &str) -> String {
+    format!(
+        "<div class=\"card funky-pop\">\
+         <div class=\"section-micro\" style=\"padding:0\">{}</div>\
+         <div class=\"ui-stat-value\" style=\"color:var({})\">{}</div>\
+         <div class=\"ui-stat-foot\">{}</div></div>",
+        escape_html(label),
+        accent_var,
+        escape_html(value),
+        escape_html(footnote),
+    )
+}
+
+pub fn empty_hero(title: &str, subtitle: &str, actions_html: &str) -> String {
+    format!(
+        "<div class=\"funky-pop\" style=\"text-align:center;padding:42px 16px;color:var(--text-3)\">\
+         <div class=\"waffle-hero-badge\">{}</div>\
+         <div style=\"font-weight:700;color:var(--text);margin-top:14px;font-size:16px;letter-spacing:-0.02em\">{}</div>\
+         <div style=\"font-size:12.5px;margin-top:4px\">{}</div>\
+         {}</div>",
+        waffle_logo_svg(40, false),
+        escape_html(title),
+        escape_html(subtitle),
+        actions_html,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn renders_coolors_tokens_and_rust_shadcn_mui_components() {
-        let css = render_theme_tokens_css();
-        assert!(css.contains("#E09F3E"));
-        assert!(css.contains("body.palette-matcha"));
-        assert!(css.contains("body.theme-dark.palette-slate"));
+        let css = render_design_system_css();
+        assert!(css.contains("#FF8C61"));
+        assert!(css.contains("body.palette-persimmon"));
+        assert!(css.contains("body.theme-dark.palette-tangerine"));
+        assert!(css.contains("--ease-bouncy"));
+        assert!(css.contains("waffleBreathe"));
+
+        let logo = waffle_logo_svg(32, true);
+        assert!(logo.contains("waffle-logo-live"));
+        assert!(logo.contains("rotate(-6 60 60)"));
+
+        let hero = empty_hero("Ready", "Mic + speakers", "");
+        assert!(hero.contains("waffle-hero-badge"));
 
         let btn = button("Save <Meeting>", ButtonVariant::Brand, ButtonSize::Sm, "W.save()", false);
         assert!(btn.contains("btn-primary"));

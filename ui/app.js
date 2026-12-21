@@ -34,8 +34,8 @@
   const sysWave = new Array(BARS).fill(0);
   let liveElapsedMs = 0;
 
-  // Crisp inline SVG Waffle mascot (harmonious Golden Honey + Sage contrast + Spiced Berry)
-  const WAFFLE_LOGO = (sz = 22) => `<svg viewBox="0 0 128 128" width="${sz}" height="${sz}" style="flex-shrink:0"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#F6C667"/><stop offset="55%" stop-color="#E09F3E"/><stop offset="100%" stop-color="#B86E22"/></linearGradient></defs><path d="M22 66 C22 26,106 26,106 66" fill="none" stroke="var(--matcha)" stroke-width="8.5" stroke-linecap="round"/><rect x="12" y="53" width="14" height="31" rx="7" fill="var(--matcha)"/><rect x="102" y="53" width="14" height="31" rx="7" fill="var(--matcha)"/><rect x="26" y="34" width="76" height="76" rx="19" fill="url(#wg)" stroke="#8A4D16" stroke-width="3.5"/><circle cx="51" cy="64" r="10" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/><circle cx="53.5" cy="63" r="4.2" fill="#18130F"/><circle cx="77" cy="62" r="12" fill="#FAF5EE" stroke="#18130F" stroke-width="2.5"/><circle cx="75" cy="61" r="4.8" fill="#18130F"/><path d="M54 85 Q64 94 76 83" fill="none" stroke="#18130F" stroke-width="3.2" stroke-linecap="round"/><circle cx="82" cy="95" r="5.5" fill="var(--berry)" stroke="#18130F" stroke-width="2"/></svg>`;
+  // Single-path Bouncy Wave W logo (adapts seamlessly to active Sunset Apricot palette)
+  const WAFFLE_LOGO = (sz = 22, live = false) => `<svg${live ? ' class="waffle-logo-live"' : ''} viewBox="0 0 120 120" width="${sz}" height="${sz}" style="flex-shrink:0"><g transform="rotate(-6 60 60)"><path d="M 19 45 C 8 49, 8 73, 19 88 C 29 101, 45 104, 55 95 C 57 93, 58.6 90, 59.6 87.2 C 59.8 78, 58.5 67, 54.8 57.5 C 54.4 56.5, 55.2 56.2, 55.7 57.2 C 59.9 66.2, 61.5 76.8, 61.4 86.2 C 64.5 95.8, 74 102, 86 98.5 C 101 94, 110 74, 111 50 C 112 30, 102 17, 89 19 C 78 21, 73.2 33, 72.6 46.8 C 72.5 57.5, 74.2 68.5, 78.8 75.5 C 79.3 76.2, 78.5 76.8, 77.9 76.0 C 72.6 69.2, 70.6 58.2, 70.7 46.8 C 70.1 30, 61.5 17, 49.5 19 C 38 21, 34.4 36.5, 35.4 51.5 C 36.4 63, 35.8 72.5, 32.8 78.2 C 32.3 79.0, 31.6 78.5, 32.0 77.6 C 34.5 71.8, 34.8 62.5, 33.6 51.8 C 30.2 44.5, 24.5 43, 19 45 Z" fill="var(--primary)"/></g></svg>`;
 
   const IC = {
     doc: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
@@ -161,7 +161,7 @@
     navigator.clipboard?.writeText(md).then(() => toast('Copied Markdown document!'));
   };
 
-  const resolvePalette = (p) => (['waffle', 'matcha', 'slate'].includes(p) ? p : 'waffle');
+  const resolvePalette = (p) => (['apricot', 'persimmon', 'tangerine'].includes(p) ? p : 'apricot');
 
   window.__waffleState = (nextState) => {
     const activeEl = document.activeElement;
@@ -203,10 +203,10 @@
       <div class="mini-shell">
         <div class="mini-pill" data-drag title="${esc(S.status_line || 'Waffle')}">
           <div class="mini-drag" data-drag>
-            ${WAFFLE_LOGO(22)}
+            ${WAFFLE_LOGO(24, isRec && !isPaused)}
             ${isRec
               ? `<span class="pill ${isPaused ? 'pill-amber' : 'pill-berry'}" style="padding:2px 8px" data-drag><span class="pulse-dot" style="${isPaused ? 'animation:none;background:var(--amber)' : ''}"></span><span id="liveTimer" style="font-family:var(--font-mono);font-size:11px" data-drag>${fmtTime(liveElapsedMs)}</span></span>`
-              : `<span style="font-weight:650;font-size:13px;letter-spacing:-0.015em" data-drag>Waffle</span>`}
+              : `<span style="font-weight:700;font-size:13.5px;letter-spacing:-0.025em" data-drag>Waffle</span>`}
           </div>
 
           <div style="display:flex;align-items:center;gap:6px">
@@ -277,9 +277,9 @@
             const sttReady = (c.provider === 'LocalWhisper' && whisperEngineOk && whisperModelOk) || (c.provider !== 'LocalWhisper' && (hasCloudKey || c.provider === 'DemoLocal'));
             const activeDls = (S.plugins || []).filter((p) => p.progress_stage != null);
             return `
-              <div style="text-align:center;padding:42px 16px;color:var(--text-3)">
-                ${WAFFLE_LOGO(42)}
-                <div style="font-weight:650;color:var(--text);margin-top:12px;font-size:15px">Ready to record</div>
+              <div class="funky-pop" style="text-align:center;padding:42px 16px;color:var(--text-3)">
+                <div class="waffle-hero-badge">${WAFFLE_LOGO(40, S.is_recording)}</div>
+                <div style="font-weight:700;color:var(--text);margin-top:14px;font-size:16px;letter-spacing:-0.02em">Ready to record</div>
                 <div style="font-size:12px;margin-top:4px">Mic + speakers · Local or BYOK</div>
                 ${activeDls.length ? `<div style="max-width:380px;margin:16px auto 0;text-align:left;padding:12px 14px;border-radius:11px;background:var(--bg-subtle);border:1px solid var(--border)">
                   ${activeDls.map((p) => {
@@ -902,10 +902,10 @@
     let body = '';
     if (step === 0) {
       body = `
-        <div style="display:flex;align-items:center;gap:12px">
-          ${WAFFLE_LOGO(38)}
+        <div style="display:flex;align-items:center;gap:14px">
+          <div class="waffle-hero-badge" style="width:52px;height:52px;border-radius:16px">${WAFFLE_LOGO(30)}</div>
           <div>
-            <div style="font-size:19px;font-weight:700;letter-spacing:-0.025em">Welcome to Waffle</div>
+            <div style="font-size:19px;font-weight:700;letter-spacing:-0.03em">Welcome to Waffle</div>
             <div style="font-size:12.5px;color:var(--text-3)">Pick your look and name</div>
           </div>
         </div>
@@ -1026,7 +1026,7 @@
       <div class="dash-shell">
         <div class="titlebar">
           <div class="titlebar-drag" data-drag ondblclick="W.toggleMax()">
-            <div class="titlebar-brand" data-drag>${WAFFLE_LOGO(22)}<span data-drag>Waffle</span></div>
+            <div class="titlebar-brand" data-drag>${WAFFLE_LOGO(24, S.is_recording && !S.is_paused)}<span data-drag>Waffle</span></div>
             <span style="color:var(--text-3)" data-drag>·</span>
             <span id="titlebarStatus" class="titlebar-status" data-drag>${esc(S.status_line)}</span>
           </div>

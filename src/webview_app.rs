@@ -56,7 +56,10 @@ const APP_JS: &str = include_str!("../ui/app.js");
 fn build_embedded_html() -> String {
     INDEX_HTML
         .replace("/*__WAFFLE_TOKENS__*/", &crate::ui_kit::render_theme_tokens_css())
-        .replace("/*__WAFFLE_CSS__*/", STYLES_CSS)
+        .replace(
+            "/*__WAFFLE_CSS__*/",
+            &format!("{}\n{}", STYLES_CSS, crate::ui_kit::render_funky_components_css()),
+        )
         .replace("/*__WAFFLE_JS__*/", APP_JS)
 }
 

@@ -342,7 +342,7 @@ fn default_true() -> bool {
 }
 
 fn default_theme_palette() -> String {
-    "waffle".to_string()
+    "apricot".to_string()
 }
 
 impl Default for AppConfig {

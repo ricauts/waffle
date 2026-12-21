@@ -581,10 +581,10 @@ body.theme-light .select option { background: #FFFFFF; color: #09090B; }
   letter-spacing: -0.005em;
   border: 1px solid transparent;
 }
-.pill-matcha { background: var(--matcha-soft); color: var(--matcha); border-color: rgba(70, 168, 140, 0.26); }
-.pill-amber { background: var(--primary-soft); color: var(--primary); border-color: rgba(224, 159, 62, 0.28); }
-.pill-berry { background: var(--berry-soft); color: var(--berry); border-color: rgba(224, 90, 90, 0.28); }
-.pill-indigo { background: var(--primary-soft); color: var(--base-1); border-color: rgba(224, 159, 62, 0.22); }
+.pill-matcha { background: var(--matcha-soft); color: var(--matcha); border-color: rgba(101, 204, 168, 0.26); }
+.pill-amber { background: var(--primary-soft); color: var(--primary); border-color: rgba(255, 140, 97, 0.28); }
+.pill-berry { background: var(--berry-soft); color: var(--berry); border-color: rgba(240, 93, 94, 0.28); }
+.pill-indigo { background: var(--primary-soft); color: var(--base-1); border-color: rgba(255, 140, 97, 0.22); }
 .ui-badge-outline { background: transparent; color: var(--text-2); border-color: var(--border-strong); }
 
 .pulse-dot {
