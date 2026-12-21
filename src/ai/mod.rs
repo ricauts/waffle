@@ -141,6 +141,7 @@ fn tcp_local_alive(url: &str, default_port: u16) -> bool {
     std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(45)).is_ok()
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone)]
 pub struct AiTaskResult {
     pub output_markdown: String,
@@ -338,6 +339,15 @@ pub async fn run_ai_completion(
         AiProviderKind::GeminiCliSubscription => {
             let full = format!("{}\n\n{}", system_prompt, user_prompt);
             tokio::task::spawn_blocking(move || run_gemini_cli(&model, &full)).await??
+        }
+        AiProviderKind::OpenRouterApi => {
+            let key = config.active_ai_api_key();
+            if key.is_empty() {
+                return Err(anyhow!(
+                    "OpenRouter API key is not set — add your sk-or-... key in Settings"
+                ));
+            }
+            call_openrouter_chat(&key, &model, system_prompt, user_prompt).await?
         }
         AiProviderKind::OpenAiApi => {
             let key = config.active_ai_api_key();
@@ -608,6 +618,122 @@ struct OpenAiChoice {
 #[derive(Deserialize)]
 struct OpenAiMsg {
     content: String,
+}
+
+async fn call_openrouter_chat(
+    api_key: &str,
+    model: &str,
+    system: &str,
+    user: &str,
+) -> Result<String> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(90))
+        .build()?;
+
+    let body = serde_json::json!({
+        "model": model,
+        "temperature": 0.2,
+        "messages": [
+            {"role": "system", "content": system},
+            {"role": "user", "content": user}
+        ]
+    });
+
+    let resp = client
+        .post("https://openrouter.ai/api/v1/chat/completions")
+        .bearer_auth(api_key)
+        .header("HTTP-Referer", "https://github.com/ricauts/waffle")
+        .header("X-Title", "Waffle Meeting Notes")
+        .json(&body)
+        .send()
+        .await?;
+
+    let status = resp.status();
+    if !status.is_success() {
+        let txt = resp.text().await.unwrap_or_default();
+        return Err(anyhow!("OpenRouter HTTP {}: {}", status.as_u16(), txt));
+    }
+    let parsed: OpenAiChatResp = resp.json().await?;
+    parsed
+        .choices
+        .into_iter()
+        .next()
+        .map(|c| c.message.content)
+        .ok_or_else(|| anyhow!("Empty OpenRouter response"))
+}
+
+#[derive(Debug, Clone, serde::Serialize, Deserialize)]
+pub struct ModelOption {
+    pub id: String,
+    pub name: String,
+    pub pricing: String,
+}
+
+#[derive(Deserialize)]
+struct OpenRouterModelsResp {
+    data: Vec<OpenRouterModelItem>,
+}
+
+#[derive(Deserialize)]
+struct OpenRouterModelItem {
+    id: String,
+    name: Option<String>,
+    pricing: Option<OpenRouterPricing>,
+}
+
+#[derive(Deserialize)]
+struct OpenRouterPricing {
+    prompt: Option<String>,
+}
+
+/// Fetch live OpenRouter model catalog (with curated popular models sorted to top).
+pub async fn fetch_openrouter_models(api_key: &str) -> Result<Vec<ModelOption>> {
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(15))
+        .build()?;
+    let mut req = client.get("https://openrouter.ai/api/v1/models");
+    if !api_key.trim().is_empty() {
+        req = req.bearer_auth(api_key.trim());
+    }
+    let resp = req.send().await?.error_for_status()?;
+    let parsed: OpenRouterModelsResp = resp.json().await?;
+
+    let mut out: Vec<ModelOption> = parsed
+        .data
+        .into_iter()
+        .map(|m| {
+            let price_str = m
+                .pricing
+                .and_then(|p| p.prompt)
+                .and_then(|s| s.parse::<f64>().ok())
+                .map(|per_tok| format!("${:.2}/1M", per_tok * 1_000_000.0))
+                .unwrap_or_default();
+            ModelOption {
+                name: m.name.unwrap_or_else(|| m.id.clone()),
+                id: m.id,
+                pricing: price_str,
+            }
+        })
+        .collect();
+
+    // Put top meeting-summary favorites first for instant selection
+    let favorites = [
+        "anthropic/claude-sonnet-4",
+        "anthropic/claude-haiku-4",
+        "openai/gpt-4o-mini",
+        "openai/gpt-4.1-mini",
+        "google/gemini-2.5-flash",
+        "google/gemini-2.5-pro",
+        "deepseek/deepseek-chat",
+        "meta-llama/llama-3.3-70b-instruct",
+    ];
+    out.sort_by_key(|m| {
+        favorites
+            .iter()
+            .position(|f| m.id.starts_with(f))
+            .unwrap_or(999)
+    });
+    Ok(out)
 }
 
 async fn call_openai_chat(

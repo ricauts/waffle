@@ -1,13 +1,13 @@
 [package]
 name = "waffle"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
-description = "Waffle — Open-source, pure-Rust Windows meeting recorder, BYOK real-time transcriber & Teams-style transcript calendar"
+description = "Waffle — Open-source, pure-Rust Windows meeting recorder, BYOK/local real-time transcriber, glass UI & Teams calendar"
 
 [dependencies]
-# Native desktop GUI + Windows system tray + Windows 11 Acrylic/Mica glass (pure Rust)
-eframe = { version = "0.31", default-features = true }
-egui = "0.31"
+# Native Windows windowing, Edge WebView2 UI & system tray (100% Rust, zero Electron/Node)
+tao = "0.30"
+wry = "0.47"
 tray-icon = "0.19"
 raw-window-handle = "0.6"
 
@@ -19,22 +19,20 @@ flacenc = "0.5"
 hound = "3.5"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
-# Async runtime & BYOK cloud transcription (WebSocket + HTTP, rustls = zero OpenSSL)
+# Async runtime & cloud/local transcription + AI providers (rustls = zero OpenSSL)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "multipart", "json"] }
 tokio-tungstenite = { version = "0.26", features = ["rustls-tls-webpki-roots"] }
 futures-util = "0.3"
 urlencoding = "2.1"
 
-# Serialization, timestamps, IDs, file dialogs, clipboard
+# Serialization, timestamps, IDs, file dialogs
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 rfd = "0.15"
 anyhow = "1"
-tracing = "0.1"
-tracing-subscriber = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.5"

@@ -62,9 +62,9 @@ impl SmartVadChunker {
             noise_floor_rms: 0.004,
             aggressiveness: aggressiveness.clamp(0.4, 2.5),
             max_chunk_ms: (max_chunk_secs.clamp(3.0, 25.0) * 1000.0) as u64,
-            pre_roll_frames: 12,  // 240ms pre-roll
-            hangover_frames: 28,  // 560ms hangover
-            min_speech_frames: 8, // 160ms minimum speech burst (rejects keyboard clicks/pops)
+            pre_roll_frames: 15,  // 300ms pre-roll
+            hangover_frames: 30,  // 600ms hangover
+            min_speech_frames: 3, // 60ms voiced peak (prevents dropping quiet laptop mic sentences!)
             pending_f32: Vec::with_capacity(FRAME_SAMPLES * 4),
             pre_roll: VecDeque::with_capacity(16),
             in_speech: false,
@@ -144,16 +144,16 @@ impl SmartVadChunker {
 
         // Speech-band ratio rejects pure low-frequency rumble or high-frequency hiss
         let speech_ratio = if rms > 1e-6 { band_rms / rms } else { 0.0 };
-        let zcr_ok = zcr > 0.01 && zcr < 0.45;
+        let zcr_ok = zcr > 0.005 && zcr < 0.55;
 
-        // Adaptive threshold scaled by aggressiveness
-        let abs_floor = 0.0085 * self.aggressiveness;
-        let dyn_thresh = (self.noise_floor_rms * (2.6 * self.aggressiveness)).max(abs_floor);
-        let raw_voice = !ducked && band_rms > dyn_thresh && speech_ratio > 0.28 && zcr_ok;
+        // Adaptive threshold scaled by aggressiveness (tuned for real Windows laptop mic arrays)
+        let abs_floor = 0.0032 * self.aggressiveness;
+        let dyn_thresh = (self.noise_floor_rms * (2.2 * self.aggressiveness)).max(abs_floor);
+        let raw_voice = !ducked && (band_rms > dyn_thresh || rms > abs_floor * 1.4) && speech_ratio > 0.16 && zcr_ok;
 
         // Slowly track background noise floor when not speaking
         if !raw_voice && !self.in_speech {
-            self.noise_floor_rms = (self.noise_floor_rms * 0.96 + band_rms * 0.04).clamp(0.001, 0.04);
+            self.noise_floor_rms = (self.noise_floor_rms * 0.96 + band_rms * 0.04).clamp(0.0005, 0.025);
         }
 
         let mut voiced_frame_i16 = None;
@@ -273,5 +273,48 @@ impl SmartVadChunker {
             return self.take_chunk(self.last_frame_end_ms);
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::f32::consts::PI;
+
+    #[test]
+    fn captures_quiet_laptop_mic_speech_and_gates_silence() {
+        let mut vad = SmartVadChunker::new(AudioChannel::Mic, 1.0, 8.0);
+        // 1.0s quiet ambient silence (0.0008 RMS)
+        let silence: Vec<f32> = (0..16_000)
+            .map(|i| ((i as f32 * 0.17).sin()) * 0.0008)
+            .collect();
+        let mut chunks = Vec::new();
+        for o in vad.push_samples(&silence, 1_000, false) {
+            if let Some(c) = o.completed_chunk {
+                chunks.push(c);
+            }
+        }
+        assert!(chunks.is_empty(), "ambient silence should be gated");
+
+        // 0.8s quiet laptop mic voice (~0.006 RMS at 440Hz + 1100Hz speech band)
+        let speech: Vec<f32> = (0..12_800)
+            .map(|i| {
+                let t = i as f32 / 16_000.0;
+                ((2.0 * PI * 440.0 * t).sin() * 0.6 + (2.0 * PI * 1100.0 * t).sin() * 0.4) * 0.011
+            })
+            .collect();
+        for o in vad.push_samples(&speech, 1_800, false) {
+            if let Some(c) = o.completed_chunk {
+                chunks.push(c);
+            }
+        }
+        // 0.8s trailing silence triggers end-of-utterance chunk
+        for o in vad.push_samples(&silence[..12_800], 2_600, false) {
+            if let Some(c) = o.completed_chunk {
+                chunks.push(c);
+            }
+        }
+        assert_eq!(chunks.len(), 1, "quiet laptop speech must emit a chunk");
+        assert!(chunks[0].samples_i16.len() >= 12_800);
     }
 }

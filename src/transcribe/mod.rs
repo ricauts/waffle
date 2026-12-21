@@ -866,8 +866,12 @@ fn transcribe_with_local_whisper(wav_bytes: &[u8], model_filename: &str, languag
     .clamp(2, 12);
 
     let mut cmd = std::process::Command::new(&exe);
+    if let Some(exe_dir) = exe.parent() {
+        cmd.current_dir(exe_dir);
+    }
+    let abs_model = std::fs::canonicalize(&model_path).unwrap_or(model_path);
     cmd.arg("-m")
-        .arg(&model_path)
+        .arg(&abs_model)
         .arg("-f")
         .arg(&tmp_wav)
         .arg("-t")
@@ -875,7 +879,7 @@ fn transcribe_with_local_whisper(wav_bytes: &[u8], model_filename: &str, languag
         .arg("-nt")
         .arg("-np");
 
-    if !language.trim().is_empty() {
+    if !language.trim().is_empty() && language.trim() != "auto" {
         cmd.arg("-l").arg(language.trim());
     }
 

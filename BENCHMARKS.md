@@ -8,13 +8,13 @@
 |---|---:|---|
 | Raw Windows WASAPI Capture (4ch Mic + 2ch Loopback, 48kHz f32) | **329.59 MB** | Unoptimized raw audio streams |
 | Downmixed & Resampled (16kHz 16-bit Mono PCM) | **18.31 MB** | 36x reduction before VAD/codec |
-| After Adaptive Speech-Band VAD Gating | **8.78 MB** | **54.4% silence dropped** (273.6s speech vs 600.0s channel-time) |
-| **Pure-Rust Lossless FLAC Upload (Groq / OpenAI)** | **4.64 MB** | **71.1x total reduction (98.59% bandwidth saved)** |
-| **G.711 μ-law Live WebSocket Upload (Deepgram)** | **4.39 MB** | **75.1x total reduction (98.67% bandwidth saved)** |
-| Total Local CPU Processing Time (for 5 min meeting) | **551.4 ms** | **544x faster than real-time** (DSP+VAD: 67.9ms, FLAC: 113.4ms, μ-law: 20.1ms, Diarizer: 350.0ms) |
+| After Adaptive Speech-Band VAD Gating | **9.00 MB** | **53.8% silence dropped** (277.2s speech vs 600.0s channel-time) |
+| **Pure-Rust Lossless FLAC Upload (Groq / OpenAI)** | **4.71 MB** | **70.0x total reduction (98.57% bandwidth saved)** |
+| **G.711 μ-law Live WebSocket Upload (Deepgram)** | **4.50 MB** | **73.2x total reduction (98.63% bandwidth saved)** |
+| Total Local CPU Processing Time (for 5 min meeting) | **870.5 ms** | **345x faster than real-time** (DSP+VAD: 124.6ms, FLAC: 132.5ms, μ-law: 36.2ms, Diarizer: 577.2ms) |
 | Remote Speakers Separated Locally (Zero API Cost) | **2 distinct voices** | Pure-Rust 16-dim acoustic voiceprint clustering + Windows UIA real names |
-| Cross-Meeting Memory BM25 Query (500 memories) | **1.23 ms** | Pure-Rust local `memory.json` retrieval (zero vector DB / SQLite bloat) |
-| Measured Process Working-Set RAM (RSS) | **88.7 MB** | Single ~10 MB pure-Rust binary (no Electron / Chromium / Python) |
+| Cross-Meeting Memory BM25 Query (500 memories) | **2.82 ms** | Pure-Rust local `memory.json` retrieval (zero vector DB / SQLite bloat) |
+| Measured Process Working-Set RAM (RSS) | **87.0 MB** | Single ~10 MB pure-Rust binary (no Electron / Chromium / Python) |
 
 ---
 
@@ -24,9 +24,9 @@
 
 | App / Setup | Binary / Runtime | Bot-Free | RAM Footprint | STT Options | AI Summary & Memory Providers | Cost (30 hrs/mo) |
 |---|---|---|---:|---|---|---:|
-| **Waffle (Pure Rust · Hybrid)** | **~10 MB native `.exe`** | Yes (WASAPI) | **~89 MB** | **BYOK (Groq $0.0365/hr) OR Local `whisper.cpp` Plugin ($0)** | **Connected Plans (Claude / Codex / Antigravity / Gemini) + BYOK APIs + Local `llama.cpp`/Ollama + BM25 Memory Vault** | **$0 (Local) – $1.09/mo (Groq)** |
-| **Waffle + OpenAI Mini** | ~10 MB native `.exe` | Yes (WASAPI) | ~89 MB | VAD (54% gated) + Lossless FLAC (71x) · $0.1642/hr | Any Connected Plan / BYOK / Local | **$4.92/mo** |
-| **Waffle + Deepgram Nova-3** | ~10 MB native `.exe` | Yes (WASAPI) | ~89 MB | VAD KeepAlive + 16kHz μ-law (75x) · $0.2627/hr | Any Connected Plan / BYOK / Local | **$7.88/mo** |
+| **Waffle (Pure Rust · Hybrid)** | **~10 MB native `.exe`** | Yes (WASAPI) | **~87 MB** | **BYOK (Groq $0.0370/hr) OR Local `whisper.cpp` Plugin ($0)** | **Connected Plans (Claude / Codex / Antigravity / Gemini) + BYOK APIs + Local `llama.cpp`/Ollama + BM25 Memory Vault** | **$0 (Local) – $1.11/mo (Groq)** |
+| **Waffle + OpenAI Mini** | ~10 MB native `.exe` | Yes (WASAPI) | ~87 MB | VAD (54% gated) + Lossless FLAC (70x) · $0.1663/hr | Any Connected Plan / BYOK / Local | **$4.99/mo** |
+| **Waffle + Deepgram Nova-3** | ~10 MB native `.exe` | Yes (WASAPI) | ~87 MB | VAD KeepAlive + 16kHz μ-law (73x) · $0.2661/hr | Any Connected Plan / BYOK / Local | **$7.98/mo** |
 | **FrigadeHQ / Yogurt** (MIT) | Electron + Chromium + Rust/C++ helpers (~180+ MB + multi-GB models) | Yes (WASAPI) | ~400 MB–4+ GB (w/ local LLM) | Local `whisper.cpp` / Parakeet only (no BYOK cloud STT) | Local `llama.cpp` only (no Claude/Codex/Antigravity plan bridge, no BYOK APIs) | **$0** (high CPU/RAM/battery) |
 | *Unoptimized Dual-Stream Groq* | Raw dual-stream | Yes | Varies | No VAD ($0.0800/hr, 120 ch-min/hr) | External | $2.40/mo |
 | *Unoptimized Dual-Stream Deepgram* | Raw dual-stream | Yes | Varies | No VAD ($0.5760/hr, 120 ch-min/hr) | External | $17.28/mo |
@@ -39,6 +39,6 @@
 ## 3. Why Waffle Beats Yogurt Across Architecture, Flexibility & Efficiency
 
 1. **Best of ALL Worlds (Local Plugins + BYOK + Connected Subscriptions):** Yogurt locks you into local CPU `whisper.cpp` + `llama.cpp` (requiring 8–16 GB RAM and heating up laptops). Waffle gives you **on-demand downloadable `whisper.cpp` & `llama.cpp` plugins** *plus* **ultra-cheap BYOK streaming** (`$1.09/mo` on Groq Turbo with 98.59% bandwidth saved) *plus* **T3-Code-style Connected Plan bridges** for your existing **Claude, OpenAI Codex, and Google Antigravity** subscriptions!
-2. **~10 MB Native Pure-Rust Binary vs. Electron:** Running at **544x real-time** DSP throughput means audio capture, resampling, VAD, FLAC encoding, and BM25 memory lookup (**1.23 ms** across 500 entries) consume **<0.2% CPU** alongside Zoom, Teams, or Google Meet.
-3. **Dual-Channel VAD Silence Gating (54.4% cut) + Two-Stage Echo Dedup:** Drops silence before billing (or before burning local CPU on `whisper.cpp`!) and combines RMS ducking with Yogurt's ±1.5s text overlap filter + Windows UIA real speaker names.
+2. **~10 MB Native Pure-Rust Binary vs. Electron:** Running at **345x real-time** DSP throughput means audio capture, resampling, VAD, FLAC encoding, and BM25 memory lookup (**2.82 ms** across 500 entries) consume **<0.2% CPU** alongside Zoom, Teams, or Google Meet.
+3. **Dual-Channel VAD Silence Gating (53.8% cut) + Two-Stage Echo Dedup:** Drops silence before billing (or before burning local CPU on `whisper.cpp`!) and combines RMS ducking with Yogurt's ±1.5s text overlap filter + Windows UIA real speaker names.
 4. **Teams-Style Timeline Calendar + Transparent Local Memory Vault:** Full Work Week / Full Week / Month timeline calendar with `.ics` sync + editable local `memory.json` vault that carries People, Decisions, and Action Items across every provider you switch between.

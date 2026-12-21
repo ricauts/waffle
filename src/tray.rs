@@ -1,11 +1,6 @@
-//! Native Windows System Tray integration for Waffle.
-//!
-//! Lets Waffle run quietly in the background:
-//! - Left-click the tray icon -> pops up the lightweight Mini Recorder bar
-//! - Right-click menu -> Toggle Mini Recorder / Start or Stop Recording / Open Full Dashboard / Quit
+//! Native Windows System Tray integration wired directly to `tao::event_loop::EventLoopProxy`.
 
-use crate::brand::{build_window_icon, APP_NAME};
-use std::sync::mpsc as std_mpsc;
+use crate::brand::{build_waffle_icon_rgba, APP_NAME};
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
@@ -23,14 +18,15 @@ pub struct WaffleTray {
 }
 
 impl WaffleTray {
-    /// Create the Windows notification tray icon and spawn zero-CPU event forwarders
-    /// that wake the egui viewport immediately even when the window is hidden in the background.
-    pub fn init(ctx: egui::Context) -> Option<(Self, std_mpsc::Receiver<TrayCommand>)> {
-        let icon_data = build_window_icon();
-        let tray_icon_img = Icon::from_rgba(icon_data.rgba, icon_data.width, icon_data.height).ok()?;
+    pub fn init<F>(on_command: F) -> Option<Self>
+    where
+        F: Fn(TrayCommand) + Send + Sync + 'static,
+    {
+        let (rgba, w, h) = build_waffle_icon_rgba();
+        let tray_icon_img = Icon::from_rgba(rgba, w, h).ok()?;
 
-        let item_mini = MenuItem::new("Mini Recorder Pop-up", true, None);
-        let item_dash = MenuItem::new("Open Full Dashboard", true, None);
+        let item_mini = MenuItem::new("Mini Glass Recorder", true, None);
+        let item_dash = MenuItem::new("Open Waffle Dashboard", true, None);
         let item_rec = MenuItem::new("Start / Stop Recording", true, None);
         let item_hide = MenuItem::new("Hide to Tray", true, None);
         let item_quit = MenuItem::new("Quit Waffle", true, None);
@@ -51,18 +47,16 @@ impl WaffleTray {
         let _ = menu.append(&item_quit);
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip(format!("{} — Click for Mini Recorder", APP_NAME))
+            .with_tooltip(format!("{} — Click for Glass Mini Recorder", APP_NAME))
             .with_icon(tray_icon_img)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
             .build()
             .ok()?;
 
-        let (tx, rx) = std_mpsc::channel();
+        let cb = std::sync::Arc::new(on_command);
 
-        // Thread 1: Listen for left-clicks / double-clicks on the Waffle tray icon
-        let tx_click = tx.clone();
-        let ctx_click = ctx.clone();
+        let cb_click = cb.clone();
         std::thread::spawn(move || {
             let receiver = TrayIconEvent::receiver();
             while let Ok(event) = receiver.recv() {
@@ -71,31 +65,16 @@ impl WaffleTray {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
                         ..
-                    } => {
-                        let _ = tx_click.send(TrayCommand::ShowMiniPopup);
-                        ctx_click.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        ctx_click.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                        ctx_click.send_viewport_cmd(egui::ViewportCommand::Focus);
-                        ctx_click.request_repaint();
-                    }
+                    } => cb_click(TrayCommand::ShowMiniPopup),
                     TrayIconEvent::DoubleClick {
                         button: MouseButton::Left,
                         ..
-                    } => {
-                        let _ = tx_click.send(TrayCommand::ShowFullDashboard);
-                        ctx_click.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        ctx_click.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                        ctx_click.send_viewport_cmd(egui::ViewportCommand::Focus);
-                        ctx_click.request_repaint();
-                    }
+                    } => cb_click(TrayCommand::ShowFullDashboard),
                     _ => {}
                 }
             }
         });
 
-        // Thread 2: Listen for right-click tray menu actions
-        let tx_menu = tx;
-        let ctx_menu = ctx;
         std::thread::spawn(move || {
             let receiver = MenuEvent::receiver();
             while let Ok(event) = receiver.recv() {
@@ -112,31 +91,12 @@ impl WaffleTray {
                 } else {
                     None
                 };
-
                 if let Some(c) = cmd {
-                    let _ = tx_menu.send(c);
-                    match c {
-                        TrayCommand::ShowMiniPopup | TrayCommand::ShowFullDashboard => {
-                            ctx_menu.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                            ctx_menu.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
-                            ctx_menu.send_viewport_cmd(egui::ViewportCommand::Focus);
-                        }
-                        TrayCommand::HideToTray => {
-                            ctx_menu.send_viewport_cmd(egui::ViewportCommand::Visible(false));
-                        }
-                        TrayCommand::Quit => {
-                            ctx_menu.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                            ctx_menu.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                        TrayCommand::ToggleRecording => {
-                            ctx_menu.send_viewport_cmd(egui::ViewportCommand::Visible(true));
-                        }
-                    }
-                    ctx_menu.request_repaint();
+                    cb(c);
                 }
             }
         });
 
-        Some((Self { _tray: tray }, rx))
+        Some(Self { _tray: tray })
     }
 }

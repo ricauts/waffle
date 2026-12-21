@@ -103,6 +103,7 @@ pub enum AiProviderKind {
     AntigravitySubscription,
     GeminiCliSubscription,
     // Bring Your Own Key (BYOK) Cloud LLM APIs
+    OpenRouterApi,
     OpenAiApi,
     AnthropicApi,
     GroqLlmApi,
@@ -127,6 +128,7 @@ impl AiProviderKind {
             AiProviderKind::CodexSubscription => "OpenAI Codex Subscription (codex CLI · Plan)",
             AiProviderKind::AntigravitySubscription => "Google Antigravity Plan (agy CLI · Plan)",
             AiProviderKind::GeminiCliSubscription => "Google Gemini CLI (gemini · Plan)",
+            AiProviderKind::OpenRouterApi => "OpenRouter API (BYOK · 300+ Models)",
             AiProviderKind::OpenAiApi => "OpenAI API (BYOK)",
             AiProviderKind::AnthropicApi => "Anthropic API (BYOK)",
             AiProviderKind::GroqLlmApi => "Groq LLM API (BYOK · Fast & Cheap)",
@@ -145,7 +147,8 @@ impl AiProviderKind {
             | AiProviderKind::CodexSubscription
             | AiProviderKind::AntigravitySubscription
             | AiProviderKind::GeminiCliSubscription => "Connected Plan",
-            AiProviderKind::OpenAiApi
+            AiProviderKind::OpenRouterApi
+            | AiProviderKind::OpenAiApi
             | AiProviderKind::AnthropicApi
             | AiProviderKind::GroqLlmApi
             | AiProviderKind::GeminiApi
@@ -162,6 +165,7 @@ impl AiProviderKind {
             AiProviderKind::CodexSubscription => "",
             AiProviderKind::AntigravitySubscription => "",
             AiProviderKind::GeminiCliSubscription => "",
+            AiProviderKind::OpenRouterApi => "anthropic/claude-sonnet-4.6",
             AiProviderKind::OpenAiApi => "gpt-4o-mini",
             AiProviderKind::AnthropicApi => "claude-sonnet-4-6",
             AiProviderKind::GroqLlmApi => "llama-3.3-70b-versatile",
@@ -179,6 +183,7 @@ impl AiProviderKind {
             AiProviderKind::CodexSubscription,
             AiProviderKind::AntigravitySubscription,
             AiProviderKind::GeminiCliSubscription,
+            AiProviderKind::OpenRouterApi,
             AiProviderKind::GroqLlmApi,
             AiProviderKind::OpenAiApi,
             AiProviderKind::AnthropicApi,
@@ -236,6 +241,7 @@ pub enum CaptureMode {
 }
 
 impl CaptureMode {
+    #[allow(dead_code)]
     pub fn label(&self) -> &'static str {
         match self {
             CaptureMode::MicAndSystem => "Mic + System Audio (Calls)",
@@ -302,6 +308,8 @@ pub struct AppConfig {
     #[serde(default)]
     pub ai_model: String,
     #[serde(default)]
+    pub openrouter_api_key: String,
+    #[serde(default)]
     pub anthropic_api_key: String,
     #[serde(default)]
     pub gemini_api_key: String,
@@ -360,6 +368,7 @@ impl Default for AppConfig {
             ics_calendar_url: String::new(),
             ai_provider: AiProviderKind::ClaudeSubscription,
             ai_model: AiProviderKind::ClaudeSubscription.default_model().to_string(),
+            openrouter_api_key: String::new(),
             anthropic_api_key: String::new(),
             gemini_api_key: String::new(),
             custom_llm_url: "https://openrouter.ai/api/v1/chat/completions".to_string(),
@@ -407,6 +416,13 @@ impl AppConfig {
 
     pub fn active_ai_api_key(&self) -> String {
         match self.ai_provider {
+            AiProviderKind::OpenRouterApi => {
+                if !self.openrouter_api_key.trim().is_empty() {
+                    self.openrouter_api_key.trim().to_string()
+                } else {
+                    std::env::var("OPENROUTER_API_KEY").unwrap_or_default()
+                }
+            }
             AiProviderKind::OpenAiApi => {
                 if !self.openai_api_key.trim().is_empty() {
                     self.openai_api_key.trim().to_string()
@@ -518,6 +534,7 @@ impl EfficiencyStats {
         sum / self.latency_samples_ms.len() as u64
     }
 
+    #[allow(dead_code)]
     pub fn p95_latency_ms(&self) -> u64 {
         if self.latency_samples_ms.is_empty() {
             return 0;
