@@ -226,6 +226,8 @@ Set-ItemProperty -Path $reg -Name 'URLInfoAbout' -Value 'https://github.com/rica
 Set-ItemProperty -Path $reg -Name 'NoModify' -Value 1 -Type DWord
 Set-ItemProperty -Path $reg -Name 'NoRepair' -Value 1 -Type DWord
 Set-ItemProperty -Path $reg -Name 'UninstallString' -Value "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"{uninst}`""
+Add-Type -Namespace Win32 -Name Shell -MemberDefinition '[DllImport("shell32.dll")] public static extern void SHChangeNotify(int wEventId, int uFlags, IntPtr dwItem1, IntPtr dwItem2);'
+[Win32.Shell]::SHChangeNotify(0x08000000, 0, [IntPtr]::Zero, [IntPtr]::Zero)
 "#,
             exe = exe_esc,
             data = data_esc,

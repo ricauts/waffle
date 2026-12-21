@@ -97,7 +97,12 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
         if ty.is_dir() {
             copy_dir_recursive(&from, &to)?;
         } else if !to.exists() {
-            fs::copy(&from, &to)?;
+            // Atomic copy via temp file so concurrent launches can never corrupt large model files
+            let tmp = to.with_extension(format!("mig.{}.tmp", std::process::id()));
+            fs::copy(&from, &tmp)?;
+            if fs::rename(&tmp, &to).is_err() {
+                let _ = fs::remove_file(&tmp);
+            }
         }
     }
     Ok(())

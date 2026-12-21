@@ -1,4 +1,7 @@
 fn main() {
+    println!("cargo:rerun-if-changed=assets/waffle.ico");
+    println!("cargo:rerun-if-changed=build.rs");
+
     #[cfg(target_os = "windows")]
     {
         let mut res = winresource::WindowsResource::new();
