@@ -24,6 +24,8 @@
     memKind: 'Fact',
     memSubj: '',
     memContent: '',
+    obStep: 0,      // 0 = Look & Name, 1 = Transcription, 2 = AI & Startup
+    obSttChoice: 'offline', // offline | cloud
   };
 
   // Rolling 28-bar waveform state (updated at 20Hz by Rust audio engine)
@@ -32,8 +34,8 @@
   const sysWave = new Array(BARS).fill(0);
   let liveElapsedMs = 0;
 
-  // Crisp inline SVG Waffle mascot & Lucide icons
-  const WAFFLE_LOGO = (sz = 22) => `<svg viewBox="0 0 128 128" width="${sz}" height="${sz}" style="flex-shrink:0"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FBBF24"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><path d="M22 66 C22 28,106 28,106 66" fill="none" stroke="#0F766E" stroke-width="8" stroke-linecap="round"/><rect x="12" y="54" width="14" height="30" rx="7" fill="#0F766E"/><rect x="102" y="54" width="14" height="30" rx="7" fill="#0F766E"/><rect x="26" y="34" width="76" height="76" rx="18" fill="url(#wg)" stroke="#92400E" stroke-width="3.5"/><circle cx="51" cy="64" r="10" fill="#FFFDF9" stroke="#1C1917" stroke-width="2.5"/><circle cx="53.5" cy="63" r="4.2" fill="#1C1917"/><circle cx="77" cy="62" r="12" fill="#FFFDF9" stroke="#1C1917" stroke-width="2.5"/><circle cx="75" cy="61" r="4.8" fill="#1C1917"/><path d="M54 85 Q64 94 76 83" fill="none" stroke="#1C1917" stroke-width="3.2" stroke-linecap="round"/><circle cx="81" cy="94" r="5.5" fill="#E11D48" stroke="#1C1917" stroke-width="2"/></svg>`;
+  // Crisp inline SVG Waffle mascot (adapts to active Coolors Trending Palette) & Lucide icons
+  const WAFFLE_LOGO = (sz = 22) => `<svg viewBox="0 0 128 128" width="${sz}" height="${sz}" style="flex-shrink:0"><defs><linearGradient id="wg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FBBF24"/><stop offset="100%" stop-color="#D97706"/></linearGradient></defs><path d="M22 66 C22 26,106 26,106 66" fill="none" stroke="var(--primary)" stroke-width="8.5" stroke-linecap="round"/><rect x="12" y="53" width="14" height="31" rx="7" fill="var(--primary)"/><rect x="102" y="53" width="14" height="31" rx="7" fill="var(--primary)"/><rect x="26" y="34" width="76" height="76" rx="19" fill="url(#wg)" stroke="#92400E" stroke-width="3.5"/><circle cx="51" cy="64" r="10" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/><circle cx="53.5" cy="63" r="4.2" fill="#09090B"/><circle cx="77" cy="62" r="12" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/><circle cx="75" cy="61" r="4.8" fill="#09090B"/><path d="M54 85 Q64 94 76 83" fill="none" stroke="#09090B" stroke-width="3.2" stroke-linecap="round"/><circle cx="82" cy="95" r="5.5" fill="var(--berry)" stroke="#09090B" stroke-width="2"/></svg>`;
 
   const IC = {
     doc: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`,
@@ -152,7 +154,7 @@
     const prevSelStart = document.activeElement?.selectionStart;
     S = nextState;
     liveElapsedMs = S.elapsed_ms || 0;
-    document.body.className = `mode-${S.window_mode} theme-${S.config.dark_mode ? 'dark' : 'light'}`;
+    document.body.className = `mode-${S.window_mode} theme-${S.config.dark_mode ? 'dark' : 'light'} palette-${S.config.theme_palette || 'electric'}`;
     render();
     drawWave();
     if (prevFocus) {
@@ -268,12 +270,29 @@
         </div>
         <div class="card" style="flex:1;padding:16px 20px">
           <div class="section-micro" style="padding:0;margin-bottom:10px">Conversation Transcript</div>
-          ${turns.length === 0 && !interimHtml ? `
-            <div style="text-align:center;padding:38px 16px;color:var(--text-3)">
-              ${WAFFLE_LOGO(44)}
-              <div style="font-weight:650;color:var(--text);margin-top:10px;font-size:15px">Capture the waffle. Keep the good bits.</div>
-              <div style="font-size:12.5px;margin-top:4px">Click Record above (or pop out the Glass Mini Bar) to capture both your microphone and system speakers.</div>
-            </div>` : turns.map((t) => {
+          ${turns.length === 0 && !interimHtml ? (() => {
+            const c = S.config;
+            const whisperEngineOk = (S.plugins || []).some((p) => p.id === 'whisper-cpp-engine' && p.installed);
+            const whisperModelOk = (S.plugins || []).some((p) => p.category === 'Local Whisper Model' && p.installed);
+            const hasCloudKey = Boolean((c.groq_api_key || '').trim() || (c.deepgram_api_key || '').trim() || (c.openai_api_key || '').trim());
+            const sttReady = (c.provider === 'LocalWhisper' && whisperEngineOk && whisperModelOk) || (c.provider !== 'LocalWhisper' && (hasCloudKey || c.provider === 'DemoLocal'));
+            const activeDls = (S.plugins || []).filter((p) => p.progress_stage != null);
+            return `
+              <div style="text-align:center;padding:42px 16px;color:var(--text-3)">
+                ${WAFFLE_LOGO(42)}
+                <div style="font-weight:650;color:var(--text);margin-top:12px;font-size:15px">Ready to record</div>
+                <div style="font-size:12px;margin-top:4px">Mic + speakers · Local or BYOK</div>
+                ${activeDls.length ? `<div style="max-width:380px;margin:16px auto 0;text-align:left;padding:12px 14px;border-radius:11px;background:var(--bg-subtle);border:1px solid var(--border)">
+                  ${activeDls.map((p) => {
+                    const pct = p.progress_total ? Math.min(100, Math.round((p.progress_bytes / p.progress_total) * 100)) : 25;
+                    return `<div style="margin-bottom:6px"><div style="font-size:11.5px;color:var(--text-2)">${esc(p.name)}</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div></div>`;
+                  }).join('')}
+                </div>` : !sttReady ? `<div style="display:flex;gap:8px;justify-content:center;margin-top:16px">
+                  <button class="btn btn-matcha" onclick="W.quickSetupWhisper()">Setup Offline Whisper</button>
+                  <button class="btn" onclick="W.openSetupGuide()">Setup Guide</button>
+                </div>` : ''}
+              </div>`;
+          })() : turns.map((t) => {
               const [bg, fg] = speakerColors(t.speaker_id);
               return `<div class="turn-row">
                 <div class="avatar" style="background:${bg};color:${fg}">${esc(initials(t.name))}</div>
@@ -567,10 +586,7 @@
       tabHtml = `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-            <div>
-              <div style="font-weight:650;font-size:14.5px">Connected Plan Subscriptions &amp; Local Runtimes</div>
-              <div style="font-size:12px;color:var(--text-3)">Use your existing Claude, Codex, or Google Antigravity plan with zero extra API billing.</div>
-            </div>
+            <div style="font-weight:650;font-size:14px">Connected Plans &amp; Local AI</div>
             <button class="btn btn-sm" onclick="W.rescanProviders()">${IC.refresh} Rescan</button>
           </div>
           <div class="grid-3">
@@ -581,7 +597,7 @@
                   <span class="dot ${p.detected ? 'on' : ''}"></span>
                   <div style="min-width:0">
                     <div style="font-size:12.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.label.split('(')[0].trim())}</div>
-                    <div style="font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.detail)}</div>
+                    <div style="font-size:11px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.detected ? 'Ready' : 'Offline'}</div>
                   </div>
                 </div>
                 <button class="btn btn-sm ${active ? 'btn-matcha' : ''}" onclick="W.setAiProvider('${p.kind}')">${active ? 'Active' : 'Use'}</button>
@@ -591,11 +607,8 @@
         </div>
 
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-            <div>
-              <div style="font-weight:650;font-size:14.5px">OpenRouter (300+ Models) &amp; Active AI Model Picker</div>
-              <div style="font-size:12px;color:var(--text-3)">Paste your OpenRouter key, browse live models with pricing, or select any BYOK / Plan model.</div>
-            </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+            <div style="font-weight:650;font-size:14px">OpenRouter &amp; Active Model</div>
             <button class="btn btn-sm" onclick="W.toggleShowKeys()">${ui.showKeys ? 'Hide Keys' : 'Reveal Keys'}</button>
           </div>
 
@@ -641,19 +654,16 @@
         </div>
 
         <div class="card">
-          <div style="font-weight:650;font-size:14px;margin-bottom:6px">Memory &amp; Workspace Integration</div>
-          ${toggleRow('Inject Cross-Meeting Memory Vault', 'Automatically pull top BM25 memories into every AI summary & Ask prompt.', c.use_memory_in_ai, `W.patchCfg({use_memory_in_ai:${!c.use_memory_in_ai}})`)}
-          ${toggleRow('Auto-Extract Memories on Summary', 'Save new People, Decisions & Action Items into memory.json automatically.', c.auto_extract_memory_on_summary, `W.patchCfg({auto_extract_memory_on_summary:${!c.auto_extract_memory_on_summary}})`)}
-          ${toggleRow('Share meetings/ folder with Connected Plan CLI', 'Passes --add-dir to Claude / Antigravity so your plan can read full meeting files.', c.share_meetings_dir_with_plan_cli, `W.patchCfg({share_meetings_dir_with_plan_cli:${!c.share_meetings_dir_with_plan_cli}})`)}
+          <div style="font-weight:650;font-size:14px;margin-bottom:6px">Memory</div>
+          ${toggleRow('Inject Memory Vault', 'Include relevant past context', c.use_memory_in_ai, `W.patchCfg({use_memory_in_ai:${!c.use_memory_in_ai}})`)}
+          ${toggleRow('Auto-Extract Memories', 'Save decisions & tasks automatically', c.auto_extract_memory_on_summary, `W.patchCfg({auto_extract_memory_on_summary:${!c.auto_extract_memory_on_summary}})`)}
+          ${toggleRow('Share meetings folder with Plan CLI', 'Allow Claude / Antigravity to read notes', c.share_meetings_dir_with_plan_cli, `W.patchCfg({share_meetings_dir_with_plan_cli:${!c.share_meetings_dir_with_plan_cli}})`)}
         </div>`;
     } else if (ui.settingsTab === 'speech') {
       tabHtml = `
         <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-            <div>
-              <div style="font-weight:650;font-size:14.5px">Speech-to-Text Engine &amp; API Keys (BYOK)</div>
-              <div style="font-size:12px;color:var(--text-3)">Keys stay locally in config.json. Switch between cloud streaming and offline Local Whisper anytime.</div>
-            </div>
+            <div style="font-weight:650;font-size:14px">Transcription &amp; API Keys</div>
             <button class="btn btn-sm" onclick="W.toggleShowKeys()">${ui.showKeys ? 'Hide Keys' : 'Reveal Keys'}</button>
           </div>
           <div class="grid-3" style="margin-bottom:14px">
@@ -687,37 +697,74 @@
           </div>
         </div>`;
     } else {
+      const upd = S.update_info;
       tabHtml = `
         <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="font-weight:650;font-size:14px">Waffle App</span>
+              <span class="pill pill-amber">v${esc(S.app_version || '0.6.0')}</span>
+              <span class="pill ${S.is_installed_app ? 'pill-matcha' : 'pill-indigo'}">${S.is_installed_app ? 'Installed' : 'Portable'}</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap">
+              ${upd?.update_available
+                ? `<button class="btn btn-sm btn-matcha" ${S.update_installing ? 'disabled' : ''} onclick="W.installUpdate()">${S.update_installing ? 'Updating...' : `Update v${esc(upd.latest_version)}`}</button>`
+                : `<button class="btn btn-sm" ${S.update_checking ? 'disabled' : ''} onclick="W.checkUpdates()">${IC.refresh} ${S.update_checking ? 'Checking...' : 'Check Updates'}</button>`}
+            </div>
+          </div>
+          ${toggleRow('Launch at Windows Startup', 'Starts silently in system tray', Boolean(S.run_at_startup), `W.setRunAtStartup(${!S.run_at_startup})`)}
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px solid var(--border)">
+            <button class="btn btn-sm btn-primary" onclick="W.installApp()">${S.is_installed_app ? 'Repair Shortcuts' : 'Install App'}</button>
+            <button class="btn btn-sm" onclick="W.openDataFolder()">${IC.folder} Data Folder</button>
+            <button class="btn btn-sm" onclick="W.openSetupGuide()">Setup Guide</button>
+            <button class="btn btn-sm" style="margin-left:auto;color:var(--berry)" onclick="W.quitApp()">Quit</button>
+          </div>
+        </div>
+        <div class="card">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-            <div style="font-weight:650;font-size:14.5px">Audio Devices (Mic + Own Speakers Loopback)</div>
+            <div style="font-weight:650;font-size:14px">Theme &amp; Palette</div>
+            <button class="btn btn-sm" onclick="W.toggleTheme()">${S.config.dark_mode ? `${IC.sun} Light` : `${IC.moon} Dark`}</button>
+          </div>
+          <div class="palette-grid">
+            ${(S.palettes || []).map((pal) => {
+              const active = (c.theme_palette || 'electric') === pal.id;
+              return `<button class="palette-card ${active ? 'active' : ''}" onclick="W.patchCfg({theme_palette:'${pal.id}'})">
+                <div class="swatch-strip">${pal.swatches.map((hex) => `<span class="swatch-dot" style="background:${hex}"></span>`).join('')}</div>
+                <div style="font-size:12.5px;font-weight:650;color:var(--text)">${esc(pal.name)}</div>
+              </button>`;
+            }).join('')}
+          </div>
+        </div>
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <div style="font-weight:650;font-size:14px">Audio Devices</div>
             <button class="btn btn-sm" onclick="W.refreshDevices()">${IC.refresh} Refresh</button>
           </div>
           <div class="grid-3">
-            <div><div class="section-micro" style="padding:0 0 4px">Your Display Name</div><input class="input" value="${esc(c.local_user_name || 'You')}" onchange="W.patchCfg({local_user_name:this.value})" /></div>
+            <div><div class="section-micro" style="padding:0 0 4px">Display Name</div><input class="input" value="${esc(c.local_user_name || 'You')}" onchange="W.patchCfg({local_user_name:this.value})" /></div>
             <div><div class="section-micro" style="padding:0 0 4px">Microphone</div>
               <select class="select" onchange="W.patchCfg({selected_mic_device:this.value||null})">
-                <option value="">System Default (${esc(S.devices.default_input || 'None')})</option>
+                <option value="">Default (${esc(S.devices.default_input || 'None')})</option>
                 ${(S.devices.input_devices || []).map((d) => `<option value="${esc(d)}" ${c.selected_mic_device === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
               </select>
             </div>
-            <div><div class="section-micro" style="padding:0 0 4px">Speakers Loopback</div>
+            <div><div class="section-micro" style="padding:0 0 4px">Speakers</div>
               <select class="select" onchange="W.patchCfg({selected_system_device:this.value||null})">
-                <option value="">System Default (${esc(S.devices.default_output || 'None')})</option>
+                <option value="">Default (${esc(S.devices.default_output || 'None')})</option>
                 ${(S.devices.output_loopback_devices || []).map((d) => `<option value="${esc(d)}" ${c.selected_system_device === d ? 'selected' : ''}>${esc(d)}</option>`).join('')}
               </select>
             </div>
           </div>
         </div>
         <div class="card">
-          <div style="font-weight:650;font-size:14.5px;margin-bottom:6px">Call Detection, Speaker Names &amp; Background Tray</div>
-          ${toggleRow('Auto-Detect Zoom / Teams / Meet / Slack Calls', 'Pops up the Translucent Glass Mini Recorder without stealing keyboard focus.', c.auto_detect_meetings, `W.patchCfg({auto_detect_meetings:${!c.auto_detect_meetings}})`)}
-          ${toggleRow('Auto-Stop & Save on Call End', 'Stops recording cleanly 12s after the call app releases your microphone.', c.auto_stop_on_call_end, `W.patchCfg({auto_stop_on_call_end:${!c.auto_stop_on_call_end}})`)}
-          ${toggleRow('Real Speaker Names (Windows UI Automation)', 'Reads live active-speaker names from Zoom, Teams, and Google Meet.', c.read_speaker_names_uia, `W.patchCfg({read_speaker_names_uia:${!c.read_speaker_names_uia}})`)}
-          ${toggleRow('Two-Stage Echo Deduplication', 'Suppresses speaker bleed on both RMS energy and ±1.5s text overlap.', c.echo_suppression, `W.patchCfg({echo_suppression:${!c.echo_suppression}})`)}
-          ${toggleRow('Run Silently in Windows System Tray on Close', 'Click the tray icon anytime for the floating Glass Mini Popover.', c.minimize_to_tray_on_close, `W.patchCfg({minimize_to_tray_on_close:${!c.minimize_to_tray_on_close}})`)}
-          ${toggleRow('Start in Translucent Glass Mini Popover Mode', 'Opens directly as the compact floating voice bar on launch.', c.start_in_mini_popup, `W.patchCfg({start_in_mini_popup:${!c.start_in_mini_popup}})`)}
-          ${toggleRow('Archive 16kHz Local Audio (audio/mixed.wav)', 'Allows 1-click Re-transcribe later with any model or provider.', c.save_local_audio, `W.patchCfg({save_local_audio:${!c.save_local_audio}})`)}
+          <div style="font-weight:650;font-size:14px;margin-bottom:6px">Automation</div>
+          ${toggleRow('Auto-detect calls', 'Pop up Glass Bar on Zoom / Teams / Meet', c.auto_detect_meetings, `W.patchCfg({auto_detect_meetings:${!c.auto_detect_meetings}})`)}
+          ${toggleRow('Auto-stop on call end', 'Save automatically when call ends', c.auto_stop_on_call_end, `W.patchCfg({auto_stop_on_call_end:${!c.auto_stop_on_call_end}})`)}
+          ${toggleRow('Live speaker names', 'Detect active speaker from call window', c.read_speaker_names_uia, `W.patchCfg({read_speaker_names_uia:${!c.read_speaker_names_uia}})`)}
+          ${toggleRow('Echo suppression', 'Remove speaker bleed duplicates', c.echo_suppression, `W.patchCfg({echo_suppression:${!c.echo_suppression}})`)}
+          ${toggleRow('Minimize to tray on close', 'Keep running in background', c.minimize_to_tray_on_close, `W.patchCfg({minimize_to_tray_on_close:${!c.minimize_to_tray_on_close}})`)}
+          ${toggleRow('Start in Mini Glass Bar', 'Launch compact floating popover', c.start_in_mini_popup, `W.patchCfg({start_in_mini_popup:${!c.start_in_mini_popup}})`)}
+          ${toggleRow('Save local audio (.wav)', 'Enables 1-click re-transcribe', c.save_local_audio, `W.patchCfg({save_local_audio:${!c.save_local_audio}})`)}
         </div>`;
     }
 
@@ -727,7 +774,7 @@
         <div class="segmented">
           <button class="seg-btn ${ui.settingsTab === 'ai' ? 'active' : ''}" onclick="W.setSettingsTab('ai')">AI, OpenRouter &amp; Plans</button>
           <button class="seg-btn ${ui.settingsTab === 'speech' ? 'active' : ''}" onclick="W.setSettingsTab('speech')">Speech &amp; API Keys</button>
-          <button class="seg-btn ${ui.settingsTab === 'audio' ? 'active' : ''}" onclick="W.setSettingsTab('audio')">Audio &amp; Automation</button>
+          <button class="seg-btn ${ui.settingsTab === 'audio' ? 'active' : ''}" onclick="W.setSettingsTab('audio')">App, Audio &amp; Updates</button>
         </div>
       </div>
       <div class="workspace-scroll">${tabHtml}</div>`;
@@ -741,8 +788,7 @@
     const groups = ['Local Speech Runtime', 'Local Whisper Model', 'Local AI Runtime', 'Local Summary Model (GGUF)'];
     return `
       <div>
-        <h2 style="font-size:22px;letter-spacing:-0.02em">Plugins &amp; Local Models</h2>
-        <div style="font-size:12.5px;color:var(--text-3);margin-top:3px">Download offline whisper.cpp &amp; llama.cpp runtimes and models on demand while keeping Waffle tiny.</div>
+        <h2 style="font-size:22px;letter-spacing:-0.02em">Plugins &amp; Models</h2>
       </div>
       <div class="workspace-scroll">
         ${groups.map((cat) => {
@@ -786,11 +832,8 @@
     const list = (S.memory_entries || []).filter((e) => !q || e.subject.toLowerCase().includes(q) || e.content.toLowerCase().includes(q));
     return `
       <div style="display:flex;justify-content:space-between;align-items:baseline">
-        <div>
-          <h2 style="font-size:22px;letter-spacing:-0.02em">Memory Vault</h2>
-          <div style="font-size:12.5px;color:var(--text-3);margin-top:3px">Portable cross-meeting context injected automatically into OpenRouter, Claude/Codex/Antigravity, and local AI.</div>
-        </div>
-        <span style="font-size:12px;color:var(--text-3)">${(S.memory_entries || []).length} saved · memory.json</span>
+        <h2 style="font-size:22px;letter-spacing:-0.02em">Memory Vault</h2>
+        <span style="font-size:12px;color:var(--text-3)">${(S.memory_entries || []).length} saved</span>
       </div>
       <div class="card" style="padding:12px 14px;display:flex;gap:8px;flex-wrap:wrap">
         <select class="select" style="width:130px" onchange="W.setMemField('memKind',this.value)">
@@ -821,11 +864,8 @@
     const r = S.benchmark_report;
     return `
       <div style="display:flex;justify-content:space-between;align-items:center">
-        <div>
-          <h2 style="font-size:22px;letter-spacing:-0.02em">Benchmarks vs. Yogurt &amp; Apps</h2>
-          <div style="font-size:12.5px;color:var(--text-3);margin-top:3px">Real measured throughput on this CPU: 5-min dual-channel call + 500-entry BM25 memory recall.</div>
-        </div>
-        <button class="btn btn-primary" onclick="W.runBench()">Run Live Benchmark</button>
+        <h2 style="font-size:22px;letter-spacing:-0.02em">Benchmarks</h2>
+        <button class="btn btn-primary" onclick="W.runBench()">Run Benchmark</button>
       </div>
       <div class="workspace-scroll">
         ${!r ? `<div class="card" style="text-align:center;padding:42px"><button class="btn btn-primary" onclick="W.runBench()">Run 5-Minute Pipeline Benchmark Now</button></div>` : `
@@ -848,6 +888,123 @@
               </tbody>
             </table>
           </div>`}
+      </div>`;
+  };
+
+  // ================= GUIDED 3-STEP FIRST-RUN WALKTHROUGH =================
+  const renderOnboarding = () => {
+    const c = S.config;
+    const step = ui.obStep;
+    const whisperOk = (S.plugins || []).some((p) => p.id === 'whisper-cpp-engine' && p.installed)
+      && (S.plugins || []).some((p) => p.category === 'Local Whisper Model' && p.installed);
+    const activeDls = (S.plugins || []).filter((p) => p.progress_stage != null);
+    const detectedPlans = (S.connected_providers || []).filter((p) => p.detected);
+
+    let body = '';
+    if (step === 0) {
+      body = `
+        <div style="display:flex;align-items:center;gap:12px">
+          ${WAFFLE_LOGO(38)}
+          <div>
+            <div style="font-size:19px;font-weight:700;letter-spacing:-0.025em">Welcome to Waffle</div>
+            <div style="font-size:12.5px;color:var(--text-3)">Pick your look and name</div>
+          </div>
+        </div>
+        <div class="palette-grid">
+          ${(S.palettes || []).map((pal) => {
+            const active = (c.theme_palette || 'electric') === pal.id;
+            return `<button class="palette-card ${active ? 'active' : ''}" onclick="W.patchCfg({theme_palette:'${pal.id}'})">
+              <div class="swatch-strip">${pal.swatches.map((hex) => `<span class="swatch-dot" style="background:${hex}"></span>`).join('')}</div>
+              <div style="font-size:12px;font-weight:650;color:var(--text)">${esc(pal.name)}</div>
+            </button>`;
+          }).join('')}
+        </div>
+        <div style="display:flex;gap:10px;align-items:center">
+          <input id="obNameInput" class="input" value="${esc(c.local_user_name || 'You')}" placeholder="Your name" onchange="W.patchCfg({local_user_name:this.value})" />
+          <button class="btn" onclick="W.toggleTheme()">${c.dark_mode ? `${IC.sun} Light` : `${IC.moon} Dark`}</button>
+        </div>`;
+    } else if (step === 1) {
+      body = `
+        <div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.025em">Voice Transcription</div>
+          <div style="font-size:12.5px;color:var(--text-3);margin-top:2px">Choose offline Whisper or a cloud API key</div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px">
+          <div class="choice-card ${ui.obSttChoice === 'offline' ? 'active' : ''}" onclick="W.setObStt('offline')">
+            <div>
+              <div style="font-weight:650;font-size:13.5px">Offline Whisper</div>
+              <div style="font-size:11.5px;color:var(--text-3)">Free · Private · Runs locally</div>
+            </div>
+            ${whisperOk
+              ? `<span class="pill pill-matcha">Ready</span>`
+              : activeDls.length
+                ? `<span class="pill pill-amber">Downloading...</span>`
+                : `<button class="btn btn-sm btn-matcha" onclick="event.stopPropagation();W.quickSetupWhisper()">Download</button>`}
+          </div>
+          ${activeDls.length ? `<div style="padding:8px 12px;border-radius:10px;background:var(--bg-subtle);border:1px solid var(--border)">
+            ${activeDls.map((p) => {
+              const pct = p.progress_total ? Math.min(100, Math.round((p.progress_bytes / p.progress_total) * 100)) : 25;
+              return `<div style="font-size:11px;color:var(--text-2)">${esc(p.name)}</div><div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>`;
+            }).join('')}
+          </div>` : ''}
+          <div class="choice-card ${ui.obSttChoice === 'cloud' ? 'active' : ''}" onclick="W.setObStt('cloud')">
+            <div>
+              <div style="font-weight:650;font-size:13.5px">Cloud API (BYOK)</div>
+              <div style="font-size:11.5px;color:var(--text-3)">Groq · Deepgram · OpenAI</div>
+            </div>
+            <span class="pill pill-indigo">Fastest</span>
+          </div>
+        </div>
+        ${ui.obSttChoice === 'cloud' ? `<div class="grid-2">
+          <select class="select" onchange="W.setSttProvider(this.value)">
+            <option value="Groq" ${c.provider === 'Groq' ? 'selected' : ''}>Groq</option>
+            <option value="Deepgram" ${c.provider === 'Deepgram' ? 'selected' : ''}>Deepgram</option>
+            <option value="OpenAI" ${c.provider === 'OpenAI' ? 'selected' : ''}>OpenAI</option>
+          </select>
+          <input id="obSttKey" type="password" class="input"
+            value="${esc(c.provider === 'Deepgram' ? c.deepgram_api_key : c.provider === 'OpenAI' ? c.openai_api_key : c.groq_api_key)}"
+            placeholder="Paste API key..."
+            onchange="W.saveObSttKey(this.value)" />
+        </div>` : ''}`;
+    } else {
+      body = `
+        <div>
+          <div style="font-size:18px;font-weight:700;letter-spacing:-0.025em">AI &amp; Background Mode</div>
+          <div style="font-size:12.5px;color:var(--text-3);margin-top:2px">Connect a plan or OpenRouter (optional)</div>
+        </div>
+        ${detectedPlans.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap">
+          ${detectedPlans.map((p) => {
+            const on = c.ai_provider === p.kind;
+            return `<button class="btn btn-sm ${on ? 'btn-matcha' : ''}" onclick="W.setAiProvider('${p.kind}')">● ${esc(p.label.split('(')[0].trim())}</button>`;
+          }).join('')}
+        </div>` : ''}
+        <div style="display:flex;gap:8px">
+          <input id="obOrKey" type="password" class="input" value="${esc(c.openrouter_api_key || '')}" placeholder="OpenRouter key (sk-or-v1-...)" onchange="W.patchCfg({openrouter_api_key:this.value,ai_provider:'OpenRouterApi'})" />
+        </div>
+        <div style="border-top:1px solid var(--border);padding-top:6px">
+          ${toggleRow('Launch at Windows startup', 'Stay ready in system tray', Boolean(S.run_at_startup), `W.setRunAtStartup(${!S.run_at_startup})`)}
+          ${toggleRow('Auto-detect calls', 'Pop up Glass Bar on meetings', c.auto_detect_meetings, `W.patchCfg({auto_detect_meetings:${!c.auto_detect_meetings}})`)}
+        </div>`;
+    }
+
+    return `
+      <div class="onboard-backdrop">
+        <div class="onboard-modal">
+          <div class="onboard-steps">
+            <div class="onboard-bar ${step >= 0 ? 'done' : ''}"></div>
+            <div class="onboard-bar ${step >= 1 ? 'done' : ''}"></div>
+            <div class="onboard-bar ${step >= 2 ? 'done' : ''}"></div>
+          </div>
+          ${body}
+          <div class="onboard-foot">
+            ${step > 0
+              ? `<button class="btn btn-sm" onclick="W.obPrev()">Back</button>`
+              : `<button class="btn btn-sm ui-btn-ghost" onclick="W.finishOnboarding()">Skip</button>`}
+            ${step < 2
+              ? `<button class="btn btn-primary" onclick="W.obNext()">Continue</button>`
+              : `<button class="btn btn-primary" onclick="W.finishOnboarding()">Start Using Waffle</button>`}
+          </div>
+        </div>
       </div>`;
   };
 
@@ -874,6 +1031,7 @@
             <span class="titlebar-status" data-drag>${esc(S.status_line)}</span>
           </div>
           <div class="titlebar-actions">
+            ${S.update_info?.update_available ? `<button class="btn btn-sm btn-matcha" style="margin-right:4px" ${S.update_installing ? 'disabled' : ''} onclick="W.installUpdate()">${S.update_installing ? 'Updating...' : `Update v${esc(S.update_info.latest_version)}`}</button>` : ''}
             <button class="icon-btn" title="Pop out Floating Glass Recorder" onclick="W.setMode('mini')">${IC.popout}</button>
             <button class="icon-btn" title="Switch Light / Dark Glass" onclick="W.toggleTheme()">${S.config.dark_mode ? IC.sun : IC.moon}</button>
             <button class="icon-btn" title="Minimize" onclick="W.minimize()">${IC.minus}</button>
@@ -917,6 +1075,7 @@
             ${viewHtml}
           </main>
         </div>
+        ${!S.config.onboarding_completed ? renderOnboarding() : ''}
       </div>`;
   };
 
@@ -958,6 +1117,29 @@
     setView: (v) => { ui.view = v; if (v === 'settings') send('rescan_providers'); render(); drawWave(); },
     setTab: (t) => { ui.tab = t; render(); drawWave(); },
     setSettingsTab: (t) => { ui.settingsTab = t; render(); },
+    openSettingsTab: (t) => { ui.view = 'settings'; ui.settingsTab = t; send('rescan_providers'); render(); },
+    checkUpdates: () => send('check_updates'),
+    installUpdate: () => send('install_update'),
+    setRunAtStartup: (enabled) => send('set_run_at_startup', { enabled }),
+    installApp: () => send('install_app_shortcuts'),
+    openDataFolder: () => send('open_data_folder'),
+    quitApp: () => send('quit_app'),
+    quickSetupWhisper: () => send('quick_setup_offline_whisper'),
+    openSetupGuide: () => { ui.obStep = 0; patchConfig({ onboarding_completed: false }); },
+    obNext: () => { ui.obStep = Math.min(2, ui.obStep + 1); render(); },
+    obPrev: () => { ui.obStep = Math.max(0, ui.obStep - 1); render(); },
+    setObStt: (choice) => {
+      ui.obSttChoice = choice;
+      if (choice === 'offline') patchConfig({ provider: 'LocalWhisper', model: 'ggml-base.en.bin' });
+      else if (S.config.provider === 'LocalWhisper') patchConfig({ provider: 'Groq', model: 'whisper-large-v3-turbo' });
+      render();
+    },
+    saveObSttKey: (val) => {
+      if (S.config.provider === 'Deepgram') patchConfig({ deepgram_api_key: val });
+      else if (S.config.provider === 'OpenAI') patchConfig({ openai_api_key: val });
+      else patchConfig({ provider: 'Groq', groq_api_key: val });
+    },
+    finishOnboarding: () => { patchConfig({ onboarding_completed: true }); toast('Waffle is ready!'); },
     setSearch: (v) => { ui.search = v; render(); },
     toggleShowKeys: () => { ui.showKeys = !ui.showKeys; render(); },
     toggleRawTs: () => { ui.rawTimestamps = !ui.rawTimestamps; render(); },

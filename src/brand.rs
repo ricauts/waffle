@@ -10,12 +10,12 @@ pub fn build_waffle_icon_rgba() -> (Vec<u8>, u32, u32) {
     let h = 64usize;
     let mut rgba = vec![0u8; w * h * 4];
 
-    let matcha = [15u8, 118, 110, 255];
-    let brown = [146u8, 64, 14, 255];
+    let electric = [99u8, 91, 255, 255]; // Coolors Electric Pulse Indigo (#635BFF)
+    let brown = [180u8, 83, 9, 255];
     let gold = [245u8, 158, 11, 255];
-    let ink = [28u8, 25, 23, 255];
+    let ink = [9u8, 9, 11, 255]; // shadcn Zinc 950 (#09090B)
     let white = [255u8, 255, 255, 255];
-    let berry = [225u8, 29, 72, 255];
+    let coral = [244u8, 63, 94, 255]; // Coolors Coral Rose (#F43F5E)
 
     let set_px = |buf: &mut [u8], x: i32, y: i32, c: [u8; 4]| {
         if x >= 0 && x < w as i32 && y >= 0 && y < h as i32 {
@@ -56,10 +56,10 @@ pub fn build_waffle_icon_rgba() -> (Vec<u8>, u32, u32) {
         let ang = std::f32::consts::PI * (i as f32 / 180.0);
         let x = 32.0 + 22.0 * ang.cos();
         let y = 29.0 - 19.0 * ang.sin();
-        fill_circle(&mut rgba, x, y, 2.5, matcha);
+        fill_circle(&mut rgba, x, y, 2.5, electric);
     }
-    fill_rounded_rect(&mut rgba, 6.0, 26.0, 13.0, 42.0, 3.0, matcha);
-    fill_rounded_rect(&mut rgba, 51.0, 26.0, 58.0, 42.0, 3.0, matcha);
+    fill_rounded_rect(&mut rgba, 6.0, 26.0, 13.0, 42.0, 3.0, electric);
+    fill_rounded_rect(&mut rgba, 51.0, 26.0, 58.0, 42.0, 3.0, electric);
 
     fill_rounded_rect(&mut rgba, 12.0, 16.0, 52.0, 56.0, 9.0, brown);
     fill_rounded_rect(&mut rgba, 14.0, 18.0, 50.0, 54.0, 7.5, gold);
@@ -72,7 +72,7 @@ pub fn build_waffle_icon_rgba() -> (Vec<u8>, u32, u32) {
     fill_circle(&mut rgba, 38.5, 31.0, 5.4, white);
     fill_circle(&mut rgba, 37.5, 30.5, 2.3, ink);
 
-    fill_circle(&mut rgba, 41.0, 47.5, 3.4, berry);
+    fill_circle(&mut rgba, 41.0, 47.5, 3.4, coral);
 
     (rgba, w as u32, h as u32)
 }

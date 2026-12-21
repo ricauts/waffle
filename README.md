@@ -5,45 +5,80 @@
 <h1 align="center">Waffle</h1>
 <p align="center"><strong>Capture the waffle. Keep the good bits.</strong></p>
 <p align="center">
-  A lightweight (~10 MB), open-source, 100% pure-Rust Windows meeting recorder, real-time transcriber, plugin hub &amp; AI memory workspace.<br/>
-  No meeting bots. BYOK cloud OR downloadable local Whisper/llama.cpp plugins. Connect your Claude, Codex &amp; Google Antigravity plans.
+  A tiny (~7 MB), open-source, 100% pure-Rust Windows 11 meeting recorder, real-time transcriber, plugin hub &amp; AI memory workspace.<br/>
+  No Electron. No Node.js. No meeting bots. Built-in 1-click auto-updates.
 </p>
+
+---
+
+## Install on Windows (10 Seconds, No Admin Required)
+
+### Option 1 — One-Line PowerShell Install (Recommended)
+
+Open **PowerShell** and run:
+
+```powershell
+irm https://raw.githubusercontent.com/ricauts/waffle/main/install.ps1 | iex
+```
+
+This automatically:
+- Installs `waffle.exe` into `%LOCALAPPDATA%\Programs\Waffle\`
+- Adds **Waffle** to your **Start Menu**, **Desktop**, and **Windows Add/Remove Programs**
+- Enables optional **Launch silently in System Tray at Windows Startup** (toggle anytime in Settings)
+- Stores all transcripts, audio recordings, settings, and downloaded models cleanly in `%LOCALAPPDATA%\Waffle\`
+
+### Option 2 — Direct Download
+
+1. Download **`waffle-windows-x64.exe`** from [GitHub Releases](https://github.com/ricauts/waffle/releases/latest).
+2. Double-click to run immediately (zero console window!), or click **Settings → App, Audio & Updates → Install to Start Menu & Desktop**.
+
+### Automatic Updates
+
+Waffle checks GitHub Releases automatically on launch. When a new version is published, click the green **`Update vX.Y.Z`** button in the top titlebar (or in **Settings → App, Audio & Updates**) to download, replace in-place, and relaunch with one click.
 
 ---
 
 ## Key Features
 
-- **Downloadable Local AI Plugins (Opt-in, Zero Bloat):** Keep `waffle.exe` tiny (~10 MB) and download optional plugins on demand right inside the **Plugins & Local Models** tab:
-  - **Local Speech-to-Text:** `whisper.cpp` Windows x64 runtime + Whisper Tiny / Base / Small / Large-v3-Turbo (Q5, 99 languages) for 100% offline transcription.
-  - **Local AI Summaries:** `llama.cpp` Windows CPU x64 runtime + Qwen 2.5 1.5B / 3B Instruct GGUF models, plus auto-detected **Ollama** & **LM Studio** connectors.
-- **T3-Code-Style Connected Subscriptions + BYOK AI Summaries & Q&A:**
-  - **Connected Plan Subscriptions (Zero Extra API Cost):** Auto-detects and bridges your existing **Claude Code (`claude`)**, **OpenAI Codex (`codex`)**, **Google Antigravity (`agy`)**, and **Gemini CLI (`gemini`)** subscriptions directly!
-  - **BYOK Cloud LLM APIs:** Groq (`llama-3.3-70b-versatile`), OpenAI (`gpt-4o-mini`), Anthropic (`claude-sonnet-4-6`), Google Gemini (`gemini-2.5-flash`), or any Custom OpenAI-compatible endpoint.
-  - **Templates + Cross-Meeting Q&A:** Granola-style Enhanced Notes, Executive Brief, Action Items & Owners, Engineering Decisions, Customer Discovery, and Ask across one meeting or your entire library.
-- **Transparent Cross-Meeting Memory Vault (`memory.json`):** Automatically extracts **People**, **Decisions**, **Action Items**, and **Facts** into a local JSON vault and retrieves relevant context via pure-Rust BM25 in **<1 ms** across all providers (plus optional `--add-dir` workspace sharing with Connected Plan CLIs).
-- **Background System Tray + Floating Mini Recorder Pop-up:** Click the Waffle tray icon anytime for a lightweight, always-on-top voice recorder bar (`Record / Play / Pause / Stop & Save`) without stealing focus from your call.
-- **Native Mic + Own Speakers Capture + Real Speaker Names:** Windows WASAPI loopback + mic capture, two-stage echo deduplication (RMS ducking + ±1.5s text overlap filter), WASAPI mic-session auto-detect/auto-stop, and zero-permission Windows UI Automation speaker naming for Zoom, Teams, and Google Meet.
+- **Modern Translucent Glass UI (Native Rust `tao` + Windows Edge WebView2 + Win11 Acrylic/Mica):**
+  - Clean Warm Paper Light & Smoked Slate Dark themes with a floating **Translucent Glass Mini Recorder** popover (`Record / Pause / Stop & Save` + live 20 Hz dual-channel waveform).
+  - Single-instance lock: launching Waffle while it's running in the tray wakes your existing window cleanly.
+- **1-Click Offline Whisper OR Ultra-Cheap BYOK Cloud STT:**
+  - **Free 100% Offline:** Download `whisper.cpp` + Whisper Tiny/Base/Small/Large-v3-Turbo right inside Waffle (1-click **Quick Setup** on first launch).
+  - **BYOK Cloud:** Groq (`whisper-large-v3-turbo`, ~$0.01/hr after VAD silence gating), Deepgram Nova-3 live WebSocket streaming, OpenAI, or Custom OpenAI-compatible endpoints.
+- **OpenRouter (300+ Models) + Connected Plan Subscriptions + Local LLMs:**
+  - **OpenRouter:** Built-in API key + live searchable model catalog with per-1M token pricing.
+  - **Connected Plan Subscriptions (Zero Extra API Cost):** Auto-detects **Claude Code (`claude`)**, **OpenAI Codex (`codex`)**, **Google Antigravity (`agy`)**, and **Gemini CLI (`gemini`)**.
+  - **Local AI Summaries:** Downloadable `llama.cpp` + Qwen 2.5 GGUF models, plus auto-detected **Ollama** & **LM Studio**.
+- **Transparent Cross-Meeting Memory Vault (`memory.json`):** Extracts **People**, **Decisions**, **Action Items**, and **Facts** and retrieves relevant context via pure-Rust BM25 in **<1 ms**.
+- **Native Mic + Own Speakers Capture + Real Speaker Names:** Windows WASAPI loopback + mic capture, two-stage echo deduplication, WASAPI mic-session auto-detect/auto-stop, and zero-permission Windows UI Automation speaker naming for Zoom, Teams, and Google Meet.
 - **Microsoft Teams-Style Calendar + `.ics` Sync:** Work Week, Full Week, Month, and Start–End Date views with Google Calendar / Outlook / Teams `.ics` feed sync.
 
-## Quick Start
+## Uninstall
+
+Uninstall anytime from **Windows Settings → Apps → Installed Apps → Waffle**, or run:
 
 ```powershell
-# Run unit tests (echo dedup, ICS parser, UIA speaker extraction, BM25 memory vault)
+irm https://raw.githubusercontent.com/ricauts/waffle/main/uninstall.ps1 | iex
+```
+
+*(Your saved transcripts & recordings in `%LOCALAPPDATA%\Waffle` are preserved unless you pass `-PurgeData`.)*
+
+## Build From Source (Rust Developers)
+
+```powershell
+# Run unit tests
 cargo test
 
-# Build optimized standalone native Windows executable (~10 MB)
+# Build optimized standalone native Windows executable (~7 MB, embedded icon, no console window)
 cargo build --release
 
-# Launch Full Waffle Dashboard (minimizes to Windows System Tray on close)
-.\target\release\waffle.exe
+# Install locally to Start Menu, Desktop & Windows Startup
+.\target\release\waffle.exe --install
 
-# Launch directly into the floating Mini Recorder Pop-up
-.\target\release\waffle.exe --mini
-
-# Inspect auto-detected Connected Plans (Claude / Codex / Antigravity / Ollama / LM Studio)
+# Inspect connected AI plans / audio devices / run benchmarks
 .\target\release\waffle.exe --providers
-
-# Run the reproducible 5-minute dual-channel + Memory BM25 benchmark vs Yogurt & SaaS apps
+.\target\release\waffle.exe --devices
 .\target\release\waffle.exe --benchmark
 ```
 

@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn meetings_root() -> PathBuf {
-    PathBuf::from("meetings")
+    crate::paths::meetings_dir()
 }
 
 pub fn meeting_dir(meeting: &Meeting) -> PathBuf {

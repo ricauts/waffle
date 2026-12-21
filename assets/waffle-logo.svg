@@ -1,42 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
   <defs>
-    <linearGradient id="waffleGold" x1="0" y1="0" x2="1" y2="1">
+    <linearGradient id="waffleGold" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#FBBF24"/>
       <stop offset="100%" stop-color="#D97706"/>
     </linearGradient>
+    <linearGradient id="electricBand" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#635BFF"/>
+    </linearGradient>
   </defs>
-  <!-- Headphone band (Matcha Teal) -->
-  <path d="M22 66 C22 28, 106 28, 106 66" fill="none" stroke="#0F766E" stroke-width="8" stroke-linecap="round"/>
-  <!-- Left & right ear cups -->
-  <rect x="12" y="54" width="14" height="30" rx="7" fill="#0F766E"/>
-  <rect x="102" y="54" width="14" height="30" rx="7" fill="#0F766E"/>
-  <!-- Waffle rounded body -->
-  <rect x="26" y="34" width="76" height="76" rx="18" fill="url(#waffleGold)" stroke="#92400E" stroke-width="3.5"/>
-  <!-- Minimalist waffle pockets -->
-  <g fill="#B45309" opacity="0.28">
-    <rect x="37" y="45" width="14" height="14" rx="3"/>
-    <rect x="57" y="45" width="14" height="14" rx="3"/>
-    <rect x="77" y="45" width="14" height="14" rx="3"/>
-    <rect x="37" y="65" width="14" height="14" rx="3"/>
-    <rect x="57" y="65" width="14" height="14" rx="3"/>
-    <rect x="77" y="65" width="14" height="14" rx="3"/>
-    <rect x="37" y="85" width="14" height="14" rx="3"/>
-    <rect x="57" y="85" width="14" height="14" rx="3"/>
-    <rect x="77" y="85" width="14" height="14" rx="3"/>
-  </g>
-  <!-- Goofy mismatched minimalist eyes -->
-  <circle cx="51" cy="64" r="10" fill="#FFFDF9" stroke="#1C1917" stroke-width="2.5"/>
-  <circle cx="53.5" cy="63" r="4.2" fill="#1C1917"/>
-  <circle cx="55" cy="61.5" r="1.4" fill="#FFFFFF"/>
-
-  <circle cx="77" cy="62" r="12" fill="#FFFDF9" stroke="#1C1917" stroke-width="2.5"/>
-  <circle cx="75" cy="61" r="4.8" fill="#1C1917"/>
-  <circle cx="76.5" cy="59.5" r="1.6" fill="#FFFFFF"/>
-
-  <!-- Playful smirk -->
-  <path d="M54 85 Q64 94 76 83" fill="none" stroke="#1C1917" stroke-width="3.2" stroke-linecap="round"/>
-
-  <!-- Tiny boom mic arm + Berry Jam mic tip -->
-  <path d="M108 78 Q104 98 84 95" fill="none" stroke="#0F766E" stroke-width="4" stroke-linecap="round"/>
-  <circle cx="81" cy="94" r="5.5" fill="#E11D48" stroke="#1C1917" stroke-width="2"/>
+  <path d="M22 66 C22 26, 106 26, 106 66" fill="none" stroke="url(#electricBand)" stroke-width="8.5" stroke-linecap="round"/>
+  <rect x="12" y="53" width="14" height="31" rx="7" fill="url(#electricBand)"/>
+  <rect x="102" y="53" width="14" height="31" rx="7" fill="url(#electricBand)"/>
+  <rect x="26" y="34" width="76" height="76" rx="19" fill="url(#waffleGold)" stroke="#92400E" stroke-width="3.5"/>
+  <path d="M46 38 L46 106 M64 38 L64 106 M82 38 L82 106 M30 56 L98 56 M30 74 L98 74 M30 92 L98 92" stroke="#B45309" stroke-opacity="0.22" stroke-width="2"/>
+  <circle cx="51" cy="64" r="10" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/>
+  <circle cx="53.5" cy="63" r="4.2" fill="#09090B"/>
+  <circle cx="77" cy="62" r="12" fill="#FFFFFF" stroke="#09090B" stroke-width="2.5"/>
+  <circle cx="75" cy="61" r="4.8" fill="#09090B"/>
+  <path d="M54 85 Q64 94 76 83" fill="none" stroke="#09090B" stroke-width="3.2" stroke-linecap="round"/>
+  <circle cx="82" cy="95" r="5.5" fill="#F43F5E" stroke="#09090B" stroke-width="2"/>
 </svg>

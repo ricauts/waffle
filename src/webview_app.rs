@@ -22,16 +22,21 @@ use crate::models::{
     AiProviderKind, AppConfig, AudioChannel, AudioDeviceList, CaptureMode, Meeting, PipelineEvent,
     ProviderKind, SummaryTemplate, TranscriptSegment,
 };
+use crate::paths::{app_data_dir, install_dir};
 use crate::plugins::{
     delete_plugin, is_plugin_installed, plugin_catalog, spawn_plugin_download, DownloadUpdate,
     PluginSpec,
 };
+use crate::startup::{install_windows_app, is_run_at_startup, set_run_at_startup};
 use crate::storage::{
     delete_meeting, load_all_meetings, meeting_dir, open_in_explorer, render_meeting_markdown,
     render_raw_transcript, save_meeting,
 };
 use crate::transcribe::{spawn_live_transcriber, spawn_wav_file_import};
 use crate::tray::{TrayCommand, WaffleTray};
+use crate::updater::{
+    check_for_updates, download_and_install_update, UpdateInfo, CURRENT_VERSION,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -50,6 +55,7 @@ const APP_JS: &str = include_str!("../ui/app.js");
 
 fn build_embedded_html() -> String {
     INDEX_HTML
+        .replace("/*__WAFFLE_TOKENS__*/", &crate::ui_kit::render_theme_tokens_css())
         .replace("/*__WAFFLE_CSS__*/", STYLES_CSS)
         .replace("/*__WAFFLE_JS__*/", APP_JS)
 }
@@ -68,6 +74,8 @@ enum UserEvent {
     IcsResult(Result<Vec<ScheduledEvent>, String>),
     OpenRouterModels(Result<Vec<ModelOption>, String>),
     AiFinished(Result<AiDone, String>),
+    UpdateChecked(Result<UpdateInfo, String>, bool),
+    UpdateInstallDone(Result<(), String>),
 }
 
 #[derive(Debug)]
@@ -143,6 +151,14 @@ struct CoreState {
     status_line: String,
     last_error: Option<String>,
     benchmark_report: Option<BenchmarkReport>,
+
+    run_at_startup: bool,
+    is_installed_app: bool,
+    data_dir: String,
+    install_exe_path: String,
+    update_info: Option<UpdateInfo>,
+    update_checking: bool,
+    update_installing: bool,
 }
 
 impl CoreState {
@@ -167,6 +183,11 @@ impl CoreState {
         let selected_meeting_id = meetings.first().map(|m| m.id.clone());
         let connected_providers = probe_connected_providers(&config);
         let auto_detect_enabled = Arc::new(AtomicBool::new(config.auto_detect_meetings));
+        let run_at_startup = is_run_at_startup();
+        let installed_target = install_dir().join("waffle.exe");
+        let is_installed_app = installed_target.exists();
+        let data_dir = app_data_dir().display().to_string();
+        let install_exe_path = installed_target.display().to_string();
 
         Self {
             rt,
@@ -200,6 +221,13 @@ impl CoreState {
             status_line: "Ready — click Record anytime.".to_string(),
             last_error: None,
             benchmark_report: None,
+            run_at_startup,
+            is_installed_app,
+            data_dir,
+            install_exe_path,
+            update_info: None,
+            update_checking: false,
+            update_installing: false,
         }
     }
 
@@ -335,6 +363,15 @@ impl CoreState {
             "last_error": self.last_error,
             "rss_mb": current_process_rss_mb(),
             "benchmark_report": self.benchmark_report,
+            "app_version": CURRENT_VERSION,
+            "run_at_startup": self.run_at_startup,
+            "is_installed_app": self.is_installed_app,
+            "data_dir": self.data_dir,
+            "install_exe_path": self.install_exe_path,
+            "update_info": self.update_info,
+            "update_checking": self.update_checking,
+            "update_installing": self.update_installing,
+            "palettes": crate::ui_kit::coolors_palettes(),
         })
     }
 }
@@ -466,6 +503,15 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                 let _ = p.send_event(UserEvent::IcsResult(res));
             });
         }
+    }
+
+    // Silent background check for newer Waffle GitHub releases on startup
+    {
+        let p = proxy.clone();
+        state.lock().unwrap().rt.spawn(async move {
+            let res = check_for_updates().await.map_err(|e| e.to_string());
+            let _ = p.send_event(UserEvent::UpdateChecked(res, false));
+        });
     }
 
     let ipc_proxy = proxy.clone();
@@ -679,6 +725,44 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                                 }
                             }
                             Err(e) => s.last_error = Some(format!("AI error: {}", e)),
+                        }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::UpdateChecked(res, manual) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        s.update_checking = false;
+                        match res {
+                            Ok(info) => {
+                                if info.update_available {
+                                    s.status_line = format!("Update available: Waffle v{}", info.latest_version);
+                                } else if manual {
+                                    s.status_line = format!("You're up to date (Waffle v{}).", CURRENT_VERSION);
+                                }
+                                s.update_info = Some(info);
+                            }
+                            Err(e) => {
+                                if manual {
+                                    s.last_error = Some(format!("Update check failed: {}", e));
+                                }
+                            }
+                        }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::UpdateInstallDone(res) => {
+                    match res {
+                        Ok(()) => {
+                            stop_recording_core(&state);
+                            state.lock().unwrap().allow_exit = true;
+                            *control_flow = ControlFlow::Exit;
+                            return;
+                        }
+                        Err(e) => {
+                            let mut s = state.lock().unwrap();
+                            s.update_installing = false;
+                            s.last_error = Some(format!("Auto-update failed: {}", e));
                         }
                     }
                     push_state(&webview, &state);
@@ -1587,7 +1671,10 @@ fn handle_ipc(
         }
         "run_benchmark" => {
             let report = run_pipeline_benchmark();
-            let _ = std::fs::write("BENCHMARKS.md", render_benchmark_markdown(&report));
+            let _ = std::fs::write(
+                app_data_dir().join("BENCHMARKS.md"),
+                render_benchmark_markdown(&report),
+            );
             {
                 let mut s = state.lock().unwrap();
                 s.status_line = format!(
@@ -1598,6 +1685,123 @@ fn handle_ipc(
                 );
                 s.benchmark_report = Some(report);
             }
+            push_state(webview, state);
+        }
+        "check_updates" => {
+            let mut s = state.lock().unwrap();
+            if !s.update_checking {
+                s.update_checking = true;
+                s.last_error = None;
+                s.status_line = "Checking GitHub Releases for updates...".into();
+                let p = proxy.clone();
+                s.rt.spawn(async move {
+                    let res = check_for_updates().await.map_err(|e| e.to_string());
+                    let _ = p.send_event(UserEvent::UpdateChecked(res, true));
+                });
+            }
+            drop(s);
+            push_state(webview, state);
+        }
+        "install_update" => {
+            let mut s = state.lock().unwrap();
+            let dl_url = s
+                .update_info
+                .as_ref()
+                .and_then(|u| u.download_url.clone());
+            if let Some(url) = dl_url {
+                if !s.update_installing {
+                    s.update_installing = true;
+                    s.last_error = None;
+                    s.status_line = "Downloading Waffle update & restarting...".into();
+                    let p = proxy.clone();
+                    s.rt.spawn(async move {
+                        let res = download_and_install_update(&url)
+                            .await
+                            .map_err(|e| e.to_string());
+                        let _ = p.send_event(UserEvent::UpdateInstallDone(res));
+                    });
+                }
+            } else {
+                s.last_error = Some("No Windows .exe asset found on latest release.".into());
+            }
+            drop(s);
+            push_state(webview, state);
+        }
+        "set_run_at_startup" => {
+            let enabled = req
+                .payload
+                .get("enabled")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let mut s = state.lock().unwrap();
+            match set_run_at_startup(enabled) {
+                Ok(()) => {
+                    s.run_at_startup = enabled;
+                    s.status_line = if enabled {
+                        "Waffle will launch silently in your Windows tray at login.".into()
+                    } else {
+                        "Disabled automatic Windows startup.".into()
+                    };
+                }
+                Err(e) => s.last_error = Some(format!("Startup setting failed: {}", e)),
+            }
+            drop(s);
+            push_state(webview, state);
+        }
+        "install_app_shortcuts" => {
+            let mut s = state.lock().unwrap();
+            let startup_on = s.run_at_startup;
+            match install_windows_app(true, startup_on) {
+                Ok(path) => {
+                    s.is_installed_app = true;
+                    s.install_exe_path = path.display().to_string();
+                    s.status_line = "Installed Waffle to Start Menu, Desktop & Add/Remove Programs!".into();
+                }
+                Err(e) => s.last_error = Some(format!("App install failed: {}", e)),
+            }
+            drop(s);
+            push_state(webview, state);
+        }
+        "open_data_folder" => {
+            open_in_explorer(&app_data_dir());
+        }
+        "quick_setup_offline_whisper" => {
+            let mut s = state.lock().unwrap();
+            s.config.provider = ProviderKind::LocalWhisper;
+            s.config.model = "ggml-base.en.bin".into();
+            let _ = save_config(&s.config);
+
+            let mut queued = 0usize;
+            for pid in ["whisper-cpp-engine", "whisper-base-en"] {
+                if let Some(spec) = s.plugin_specs.iter().find(|p| p.id == pid).cloned() {
+                    if !is_plugin_installed(&spec) && !s.plugin_progress.contains_key(pid) {
+                        queued += 1;
+                        s.plugin_progress
+                            .insert(pid.to_string(), (0, None, "Starting download...".into()));
+                        let (tx, rx) = std::sync::mpsc::channel();
+                        spawn_plugin_download(&s.rt, spec, tx);
+                        let p_fwd = proxy.clone();
+                        std::thread::spawn(move || {
+                            while let Ok(u) = rx.recv() {
+                                let done = matches!(
+                                    u,
+                                    DownloadUpdate::Finished { .. } | DownloadUpdate::Failed { .. }
+                                );
+                                let _ = p_fwd.send_event(UserEvent::PluginDl(u));
+                                if done {
+                                    break;
+                                }
+                            }
+                        });
+                    }
+                }
+            }
+            s.status_line = if queued > 0 {
+                "Downloading free offline Whisper engine + model (~153 MB)...".into()
+            } else {
+                "Offline Local Whisper is ready — click Record!".into()
+            };
+            drop(s);
             push_state(webview, state);
         }
         "export_markdown" => {

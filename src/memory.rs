@@ -56,7 +56,7 @@ pub struct MemoryVault {
 }
 
 pub fn memory_path() -> PathBuf {
-    PathBuf::from("memory.json")
+    crate::paths::memory_file()
 }
 
 impl MemoryVault {

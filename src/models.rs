@@ -331,10 +331,18 @@ pub struct AppConfig {
     pub default_summary_template: SummaryTemplate,
     #[serde(default)]
     pub dark_mode: bool,
+    #[serde(default = "default_theme_palette")]
+    pub theme_palette: String,
+    #[serde(default)]
+    pub onboarding_completed: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_theme_palette() -> String {
+    "electric".to_string()
 }
 
 impl Default for AppConfig {
@@ -379,7 +387,9 @@ impl Default for AppConfig {
             auto_extract_memory_on_summary: true,
             share_meetings_dir_with_plan_cli: true,
             default_summary_template: SummaryTemplate::CleanNotesEnhance,
-            dark_mode: false,
+            dark_mode: true,
+            theme_palette: default_theme_palette(),
+            onboarding_completed: false,
         }
     }
 }

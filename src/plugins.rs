@@ -70,7 +70,7 @@ pub enum DownloadUpdate {
 }
 
 pub fn plugins_root() -> PathBuf {
-    PathBuf::from("plugins")
+    crate::paths::plugins_dir()
 }
 
 pub fn plugin_catalog() -> Vec<PluginSpec> {
