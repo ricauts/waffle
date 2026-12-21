@@ -138,6 +138,7 @@ impl AiProviderKind {
         }
     }
 
+    #[allow(dead_code)]
     pub fn category(&self) -> &'static str {
         match self {
             AiProviderKind::ClaudeSubscription
@@ -320,6 +321,8 @@ pub struct AppConfig {
     pub share_meetings_dir_with_plan_cli: bool,
     #[serde(default)]
     pub default_summary_template: SummaryTemplate,
+    #[serde(default)]
+    pub dark_mode: bool,
 }
 
 fn default_true() -> bool {
@@ -367,6 +370,7 @@ impl Default for AppConfig {
             auto_extract_memory_on_summary: true,
             share_meetings_dir_with_plan_cli: true,
             default_summary_template: SummaryTemplate::CleanNotesEnhance,
+            dark_mode: false,
         }
     }
 }

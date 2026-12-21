@@ -1,14 +1,15 @@
 [package]
 name = "waffle"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Waffle — Open-source, pure-Rust Windows meeting recorder, BYOK real-time transcriber & Teams-style transcript calendar"
 
 [dependencies]
-# Native desktop GUI + Windows system tray (pure Rust)
+# Native desktop GUI + Windows system tray + Windows 11 Acrylic/Mica glass (pure Rust)
 eframe = { version = "0.31", default-features = true }
 egui = "0.31"
 tray-icon = "0.19"
+raw-window-handle = "0.6"
 
 # Native Windows audio capture (mic + WASAPI loopback)
 cpal = "0.15"
@@ -36,6 +37,7 @@ tracing = "0.1"
 tracing-subscriber = "0.3"
 
 [target.'cfg(windows)'.dependencies]
+window-vibrancy = "0.5"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
@@ -47,6 +49,8 @@ windows = { version = "0.58", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-sys = { version = "0.59", features = [
+    "Win32_Graphics_Dwm",
+    "Win32_UI_Controls",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
     "Win32_Foundation",

@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Waffle — Open-Source Brand Identity, Custom Color Palette & Vector Logo Renderer.
 //!
 //! Tagline: "Capture the waffle. Keep the good bits."

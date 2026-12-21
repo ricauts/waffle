@@ -1,14 +1,7 @@
 //! Microsoft Teams-inspired Meeting Transcript Calendar in Pure Rust (`egui`).
-//!
-//! Displays BOTH:
-//! 1. **Recorded Waffle Transcripts** (solid pastel cards spanning exact start -> end time)
-//! 2. **Synced `.ics` Scheduled Events** (crisp dashed-outline cards from Google/Outlook/Teams `.ics` feeds;
-//!    click any scheduled meeting to create a pre-titled Waffle note with its attendees!)
+//! Theme-aware for both **Warm Paper & Glass (Light)** and **Obsidian Glass (Dark)**.
 
-use crate::brand::{
-    calendar_block_palette, ACCENT_AMBER, ACCENT_AMBER_LIGHT, ACCENT_BERRY, ACCENT_MATCHA,
-    BG_CARD, BG_SUBTLE, BORDER_WARM, INK_MUTED, INK_PRIMARY, INK_SECONDARY,
-};
+use crate::design::{segmented_tabs, ThemePalette};
 use crate::ics::ScheduledEvent;
 use crate::models::{format_timestamp, Meeting};
 use chrono::{Datelike, Duration, Local, NaiveDate, Timelike};
@@ -55,33 +48,46 @@ pub fn start_of_week(d: NaiveDate) -> NaiveDate {
     d - Duration::days(offset)
 }
 
-/// Render the Teams-style calendar and return any user click action.
+fn calendar_block_colors(seed: &str, t: &ThemePalette) -> (Color32, Color32, Color32) {
+    let palettes = [
+        (t.amber_soft, t.amber, if t.dark { t.text_primary } else { Color32::from_rgb(120, 53, 15) }),
+        (t.matcha_soft, t.matcha, if t.dark { t.text_primary } else { Color32::from_rgb(17, 94, 89) }),
+        (t.indigo_soft, t.indigo, if t.dark { t.text_primary } else { Color32::from_rgb(49, 46, 129) }),
+        (t.berry_soft, t.berry, if t.dark { t.text_primary } else { Color32::from_rgb(136, 19, 55) }),
+    ];
+    let hash: usize = seed
+        .bytes()
+        .fold(0usize, |acc, b| acc.wrapping_mul(31).wrapping_add(b as usize));
+    palettes[hash % palettes.len()]
+}
+
 pub fn render_teams_calendar(
     ui: &mut egui::Ui,
     state: &mut CalendarState,
     meetings: &[Meeting],
     scheduled: &[ScheduledEvent],
+    t: &ThemePalette,
 ) -> Option<CalendarAction> {
-    // Top Navigation Bar (Teams Calendar style)
+    // Clean Header Row
     ui.horizontal(|ui| {
         ui.label(
-            RichText::new("Meeting Calendar")
-                .size(21.0)
+            RichText::new("Calendar")
+                .size(22.0)
                 .strong()
-                .color(INK_PRIMARY),
+                .color(t.text_primary),
         );
         ui.add_space(12.0);
 
         if ui.button("Today").clicked() {
             state.anchor_date = Local::now().date_naive();
         }
-        if ui.button("◀").clicked() {
+        if ui.button("‹").clicked() {
             state.anchor_date = match state.mode {
                 CalendarMode::Month => shift_month(state.anchor_date, -1),
                 _ => state.anchor_date - Duration::days(7),
             };
         }
-        if ui.button("▶").clicked() {
+        if ui.button("›").clicked() {
             state.anchor_date = match state.mode {
                 CalendarMode::Month => shift_month(state.anchor_date, 1),
                 _ => state.anchor_date + Duration::days(7),
@@ -102,47 +108,59 @@ pub fn render_teams_calendar(
             }
         };
         ui.add_space(6.0);
-        ui.label(RichText::new(range_title).size(14.5).strong().color(INK_PRIMARY));
+        ui.label(
+            RichText::new(range_title)
+                .size(14.0)
+                .strong()
+                .color(t.text_primary),
+        );
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.selectable_value(&mut state.mode, CalendarMode::Month, "Month");
-            ui.selectable_value(&mut state.mode, CalendarMode::FullWeek, "Week");
-            ui.selectable_value(&mut state.mode, CalendarMode::WorkWeek, "Work Week");
+            segmented_tabs(
+                ui,
+                &mut state.mode,
+                &[
+                    (CalendarMode::WorkWeek, "Work Week"),
+                    (CalendarMode::FullWeek, "Week"),
+                    (CalendarMode::Month, "Month"),
+                ],
+                t,
+            );
         });
     });
 
     ui.add_space(8.0);
 
-    // Start Date -> End Date Filter Strip
     let allowed = filtered_meeting_indices(state, meetings);
     let allowed_sched = filtered_scheduled_indices(state, scheduled);
 
+    // Compact Start–End Date Filter Pill Strip
     egui::Frame::NONE
-        .fill(BG_SUBTLE)
-        .stroke(Stroke::new(1.0_f32, BORDER_WARM))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(Margin::symmetric(12, 7))
+        .fill(t.surface_subtle)
+        .stroke(Stroke::new(1.0_f32, t.border))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(Margin::symmetric(12, 6))
         .show(ui, |ui| {
             ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut state.use_date_range, "Filter by date range:");
-                ui.label(RichText::new("Start").size(12.0).color(INK_SECONDARY));
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.range_start_str)
-                        .desired_width(92.0)
-                        .hint_text("YYYY-MM-DD"),
-                );
-                ui.label(RichText::new("End").size(12.0).color(INK_SECONDARY));
-                ui.add(
-                    egui::TextEdit::singleline(&mut state.range_end_str)
-                        .desired_width(92.0)
-                        .hint_text("YYYY-MM-DD"),
-                );
-
+                crate::design::pill_toggle(ui, &mut state.use_date_range, "Date range", t);
                 if state.use_date_range {
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("From").size(11.5).color(t.text_secondary));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.range_start_str)
+                            .desired_width(88.0)
+                            .hint_text("YYYY-MM-DD"),
+                    );
+                    ui.label(RichText::new("To").size(11.5).color(t.text_secondary));
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.range_end_str)
+                            .desired_width(88.0)
+                            .hint_text("YYYY-MM-DD"),
+                    );
                     if let Ok(d) =
                         NaiveDate::parse_from_str(state.range_start_str.trim(), "%Y-%m-%d")
                     {
-                        if ui.small_button("Jump to Start").clicked() {
+                        if ui.small_button("Jump").clicked() {
                             state.anchor_date = d;
                         }
                     }
@@ -151,12 +169,12 @@ pub fn render_teams_calendar(
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(
                         RichText::new(format!(
-                            "{} recorded · {} scheduled (.ics)",
+                            "{} recorded · {} scheduled",
                             allowed.len(),
                             allowed_sched.len()
                         ))
                         .size(11.5)
-                        .color(INK_SECONDARY),
+                        .color(t.text_secondary),
                     );
                 });
             });
@@ -166,13 +184,13 @@ pub fn render_teams_calendar(
 
     match state.mode {
         CalendarMode::WorkWeek => {
-            render_week_timeline(ui, state.anchor_date, 5, meetings, &allowed, scheduled, &allowed_sched)
+            render_week_timeline(ui, state.anchor_date, 5, meetings, &allowed, scheduled, &allowed_sched, t)
         }
         CalendarMode::FullWeek => {
-            render_week_timeline(ui, state.anchor_date, 7, meetings, &allowed, scheduled, &allowed_sched)
+            render_week_timeline(ui, state.anchor_date, 7, meetings, &allowed, scheduled, &allowed_sched, t)
         }
         CalendarMode::Month => {
-            render_month_grid(ui, state.anchor_date, meetings, &allowed, scheduled, &allowed_sched)
+            render_month_grid(ui, state.anchor_date, meetings, &allowed, scheduled, &allowed_sched, t)
         }
     }
 }
@@ -213,6 +231,7 @@ fn filtered_scheduled_indices(state: &CalendarState, events: &[ScheduledEvent]) 
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_week_timeline(
     ui: &mut egui::Ui,
     anchor_date: NaiveDate,
@@ -221,6 +240,7 @@ fn render_week_timeline(
     allowed: &[usize],
     scheduled: &[ScheduledEvent],
     allowed_sched: &[usize],
+    t: &ThemePalette,
 ) -> Option<CalendarAction> {
     let monday = start_of_week(anchor_date);
     let today = Local::now().date_naive();
@@ -229,59 +249,58 @@ fn render_week_timeline(
     let start_hour: u32 = 7;
     let end_hour: u32 = 21;
     let total_hours = (end_hour - start_hour) as f32;
-    let hour_height = 54.0_f32;
+    let hour_height = 56.0_f32;
     let time_gutter_w = 56.0_f32;
 
     let mut action: Option<CalendarAction> = None;
 
     egui::Frame::NONE
-        .fill(BG_CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER_WARM))
-        .corner_radius(CornerRadius::same(10))
+        .fill(t.surface)
+        .stroke(Stroke::new(1.0_f32, t.border))
+        .corner_radius(CornerRadius::same(12))
         .inner_margin(Margin::same(0))
         .show(ui, |ui| {
             let total_w = ui.available_width();
             let col_w = ((total_w - time_gutter_w - 14.0) / days_count as f32).max(100.0);
 
-            // Sticky Day Column Headers
+            // Sticky Day Headers
             let (header_rect, _) =
-                ui.allocate_exact_size(Vec2::new(total_w, 46.0), egui::Sense::hover());
+                ui.allocate_exact_size(Vec2::new(total_w, 48.0), egui::Sense::hover());
             let hp = ui.painter();
-            hp.rect_filled(header_rect, CornerRadius::ZERO, BG_SUBTLE);
+            hp.rect_filled(header_rect, CornerRadius::ZERO, t.surface_subtle);
             hp.line_segment(
                 [
                     Pos2::new(header_rect.min.x, header_rect.max.y),
                     Pos2::new(header_rect.max.x, header_rect.max.y),
                 ],
-                Stroke::new(1.0_f32, BORDER_WARM),
+                Stroke::new(1.0_f32, t.border),
             );
 
             for d in 0..days_count {
                 let day = monday + Duration::days(d as i64);
                 let is_today = day == today;
                 let x0 = header_rect.min.x + time_gutter_w + d as f32 * col_w;
-                let col_rect = Rect::from_min_max(
-                    Pos2::new(x0, header_rect.min.y),
-                    Pos2::new(x0 + col_w, header_rect.max.y),
-                );
                 if d > 0 {
                     hp.line_segment(
-                        [Pos2::new(x0, col_rect.min.y), Pos2::new(x0, col_rect.max.y)],
-                        Stroke::new(1.0_f32, BORDER_WARM),
+                        [
+                            Pos2::new(x0, header_rect.min.y),
+                            Pos2::new(x0, header_rect.max.y),
+                        ],
+                        Stroke::new(1.0_f32, t.border),
                     );
                 }
 
                 hp.text(
-                    Pos2::new(x0 + 10.0, col_rect.min.y + 13.0),
+                    Pos2::new(x0 + 12.0, header_rect.min.y + 14.0),
                     Align2::LEFT_CENTER,
                     day.format("%a").to_string().to_uppercase(),
                     FontId::proportional(10.5),
-                    if is_today { ACCENT_AMBER } else { INK_SECONDARY },
+                    if is_today { t.amber } else { t.text_muted },
                 );
 
-                let num_center = Pos2::new(x0 + 20.0, col_rect.min.y + 31.0);
+                let num_center = Pos2::new(x0 + 21.0, header_rect.min.y + 32.0);
                 if is_today {
-                    hp.circle_filled(num_center, 11.0, ACCENT_AMBER);
+                    hp.circle_filled(num_center, 11.0, t.amber);
                     hp.text(
                         num_center,
                         Align2::CENTER_CENTER,
@@ -291,16 +310,16 @@ fn render_week_timeline(
                     );
                 } else {
                     hp.text(
-                        Pos2::new(x0 + 10.0, col_rect.min.y + 31.0),
+                        Pos2::new(x0 + 12.0, header_rect.min.y + 32.0),
                         Align2::LEFT_CENTER,
                         day.day().to_string(),
                         FontId::proportional(15.0),
-                        INK_PRIMARY,
+                        t.text_primary,
                     );
                 }
             }
 
-            // Scrollable Hourly Timeline Grid
+            // Hourly Timeline
             egui::ScrollArea::vertical()
                 .id_salt("teams_week_scroll")
                 .auto_shrink([false, false])
@@ -312,7 +331,12 @@ fn render_week_timeline(
                     );
                     let p = ui.painter();
 
-                    // Vertical day dividers + Today tint
+                    let today_tint = if t.dark {
+                        Color32::from_rgba_unmultiplied(245, 158, 11, 14)
+                    } else {
+                        Color32::from_rgba_unmultiplied(254, 243, 199, 50)
+                    };
+
                     for d in 0..days_count {
                         let day = monday + Duration::days(d as i64);
                         let x0 = grid_rect.min.x + time_gutter_w + d as f32 * col_w;
@@ -323,26 +347,29 @@ fn render_week_timeline(
                                     Pos2::new(x0 + col_w, grid_rect.max.y),
                                 ),
                                 CornerRadius::ZERO,
-                                Color32::from_rgba_unmultiplied(254, 243, 199, 55),
+                                today_tint,
                             );
                         }
                         p.line_segment(
                             [Pos2::new(x0, grid_rect.min.y), Pos2::new(x0, grid_rect.max.y)],
-                            Stroke::new(1.0_f32, BORDER_WARM),
+                            Stroke::new(1.0_f32, t.border),
                         );
                     }
 
-                    // Horizontal hourly lines & labels
+                    let faint_hour_line = if t.dark {
+                        Color32::from_rgba_unmultiplied(255, 255, 255, 10)
+                    } else {
+                        Color32::from_rgb(242, 238, 231)
+                    };
                     for h in 0..=(end_hour - start_hour) {
                         let y = grid_rect.min.y + h as f32 * hour_height;
-                        let hour_val = start_hour + h;
                         if h < (end_hour - start_hour) {
                             p.text(
                                 Pos2::new(grid_rect.min.x + time_gutter_w - 8.0, y + 7.0),
                                 Align2::RIGHT_CENTER,
-                                format!("{:02}:00", hour_val),
+                                format!("{:02}:00", start_hour + h),
                                 FontId::proportional(10.5),
-                                INK_MUTED,
+                                t.text_muted,
                             );
                         }
                         p.line_segment(
@@ -350,22 +377,20 @@ fn render_week_timeline(
                                 Pos2::new(grid_rect.min.x + time_gutter_w, y),
                                 Pos2::new(grid_rect.max.x, y),
                             ],
-                            Stroke::new(1.0_f32, Color32::from_rgb(240, 235, 226)),
+                            Stroke::new(1.0_f32, faint_hour_line),
                         );
                     }
 
-                    // 1. Render Scheduled `.ics` Calendar Events (subtle outline cards)
                     let grid_start_mins = start_hour as f32 * 60.0;
                     let grid_end_mins = end_hour as f32 * 60.0;
 
+                    // 1. Scheduled `.ics` events
                     for &sidx in allowed_sched {
                         let ev = &scheduled[sidx];
-                        let day = ev.start.date_naive();
-                        let day_offset = (day - monday).num_days();
+                        let day_offset = (ev.start.date_naive() - monday).num_days();
                         if day_offset < 0 || (day_offset as usize) >= days_count {
                             continue;
                         }
-
                         let start_mins =
                             ev.start.hour() as f32 * 60.0 + ev.start.minute() as f32;
                         let dur_mins = (ev.end - ev.start).num_minutes().max(20) as f32;
@@ -378,82 +403,64 @@ fn render_week_timeline(
                         let y1 = (grid_rect.min.y
                             + ((clamped_end - grid_start_mins) / 60.0) * hour_height
                             - 1.0)
-                            .max(y0 + 30.0);
+                            .max(y0 + 32.0);
 
-                        let x0 = grid_rect.min.x + time_gutter_w + day_offset as f32 * col_w + 4.0;
-                        let x1 = x0 + col_w - 8.0;
-                        let block_rect = Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
-
+                        let x0 = grid_rect.min.x + time_gutter_w + day_offset as f32 * col_w + 5.0;
+                        let x1 = x0 + col_w - 10.0;
+                        let block = Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
                         let resp = ui.interact(
-                            block_rect,
+                            block,
                             egui::Id::new(("ics_event", sidx)),
                             egui::Sense::click(),
                         );
 
-                        let fill = if resp.hovered() {
-                            Color32::from_rgb(243, 250, 249)
-                        } else {
-                            Color32::from_rgb(250, 249, 245)
-                        };
-                        p.rect_filled(block_rect, CornerRadius::same(6), fill);
+                        p.rect_filled(
+                            block,
+                            CornerRadius::same(8),
+                            if resp.hovered() { t.surface_hover } else { t.surface_subtle },
+                        );
                         p.rect_stroke(
-                            block_rect,
-                            CornerRadius::same(6),
-                            Stroke::new(1.2_f32, ACCENT_MATCHA),
+                            block,
+                            CornerRadius::same(8),
+                            Stroke::new(1.2_f32, t.matcha),
                             egui::StrokeKind::Inside,
                         );
 
-                        let clip = p.with_clip_rect(block_rect.shrink(4.0));
+                        let clip = p.with_clip_rect(block.shrink(4.0));
                         clip.text(
-                            Pos2::new(block_rect.min.x + 8.0, block_rect.min.y + 11.0),
+                            Pos2::new(block.min.x + 8.0, block.min.y + 11.0),
                             Align2::LEFT_CENTER,
-                            format!("ICS · {}", truncate_chars(&ev.title, 22)),
+                            truncate_chars(&ev.title, 24),
                             FontId::proportional(11.5),
-                            ACCENT_MATCHA,
+                            t.matcha,
                         );
                         clip.text(
-                            Pos2::new(block_rect.min.x + 8.0, block_rect.min.y + 24.0),
+                            Pos2::new(block.min.x + 8.0, block.min.y + 24.0),
                             Align2::LEFT_CENTER,
-                            format!(
-                                "{}–{} · Click to take notes",
-                                ev.start.format("%H:%M"),
-                                ev.end.format("%H:%M")
-                            ),
+                            format!("{}–{} · .ics", ev.start.format("%H:%M"), ev.end.format("%H:%M")),
                             FontId::proportional(10.0),
-                            INK_SECONDARY,
+                            t.text_secondary,
                         );
 
-                        let att = if ev.attendees.is_empty() {
-                            String::new()
-                        } else {
-                            format!("\nAttendees: {}", ev.attendees.join(", "))
-                        };
                         if resp
-                            .on_hover_text(format!(
-                                "{}\n{} – {}{}\nClick to start a Waffle note for this meeting",
-                                ev.title,
-                                ev.start.format("%b %d %H:%M"),
-                                ev.end.format("%H:%M"),
-                                att
-                            ))
+                            .on_hover_text(format!("{} — Click to start notes", ev.title))
                             .clicked()
                         {
                             action = Some(CalendarAction::StartScheduled(ev.clone()));
                         }
                     }
 
-                    // 2. Render Recorded Waffle Meeting Transcript Blocks (solid warm cards)
+                    // 2. Recorded Waffle Meetings
                     for &idx in allowed {
                         let m = &meetings[idx];
-                        let day = m.created_at.date_naive();
-                        let day_offset = (day - monday).num_days();
+                        let day_offset = (m.created_at.date_naive() - monday).num_days();
                         if day_offset < 0 || (day_offset as usize) >= days_count {
                             continue;
                         }
 
-                        let start_mins = m.created_at.hour() as f32 * 60.0
-                            + m.created_at.minute() as f32;
-                        let dur_mins = (m.duration_ms as f32 / 60_000.0).max(15.0);
+                        let start_mins =
+                            m.created_at.hour() as f32 * 60.0 + m.created_at.minute() as f32;
+                        let dur_mins = (m.duration_ms as f32 / 60_000.0).max(18.0);
                         let end_dt = m.created_at
                             + Duration::milliseconds(m.duration_ms.max(60_000) as i64);
 
@@ -466,102 +473,82 @@ fn render_week_timeline(
                         let y1 = (grid_rect.min.y
                             + ((clamped_end - grid_start_mins) / 60.0) * hour_height
                             - 1.0)
-                            .max(y0 + 34.0);
+                            .max(y0 + 36.0);
 
-                        let x0 = grid_rect.min.x + time_gutter_w + day_offset as f32 * col_w + 4.0;
-                        let x1 = x0 + col_w - 8.0;
-                        let block_rect = Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
+                        let x0 = grid_rect.min.x + time_gutter_w + day_offset as f32 * col_w + 5.0;
+                        let x1 = x0 + col_w - 10.0;
+                        let block = Rect::from_min_max(Pos2::new(x0, y0), Pos2::new(x1, y1));
 
                         let resp = ui.interact(
-                            block_rect,
+                            block,
                             egui::Id::new(("cal_event", idx)),
                             egui::Sense::click(),
                         );
 
-                        let (bg, stripe, fg) = calendar_block_palette(&m.id);
-                        let fill = if resp.hovered() {
-                            bg.gamma_multiply(0.95)
-                        } else {
-                            bg
-                        };
-
-                        p.rect_filled(block_rect, CornerRadius::same(6), fill);
+                        let (bg, stripe, fg) = calendar_block_colors(&m.id, t);
+                        p.rect_filled(block, CornerRadius::same(8), bg);
                         p.rect_filled(
                             Rect::from_min_max(
-                                block_rect.min,
-                                Pos2::new(block_rect.min.x + 4.0, block_rect.max.y),
+                                block.min,
+                                Pos2::new(block.min.x + 3.5, block.max.y),
                             ),
                             CornerRadius::same(2),
                             stripe,
                         );
                         if resp.hovered() {
                             p.rect_stroke(
-                                block_rect,
-                                CornerRadius::same(6),
-                                Stroke::new(1.5_f32, stripe),
+                                block,
+                                CornerRadius::same(8),
+                                Stroke::new(1.4_f32, stripe),
                                 egui::StrokeKind::Inside,
                             );
                         }
 
-                        let text_clip = p.with_clip_rect(block_rect.shrink(4.0));
-                        let title = truncate_chars(&m.title, 26);
-                        text_clip.text(
-                            Pos2::new(block_rect.min.x + 9.0, block_rect.min.y + 11.0),
+                        let clip = p.with_clip_rect(block.shrink(4.0));
+                        clip.text(
+                            Pos2::new(block.min.x + 9.0, block.min.y + 11.0),
                             Align2::LEFT_CENTER,
-                            title,
+                            truncate_chars(&m.title, 26),
                             FontId::proportional(12.0),
                             fg,
                         );
-
-                        let time_range = format!(
-                            "{}–{} · {} turns",
-                            m.created_at.format("%H:%M"),
-                            end_dt.format("%H:%M"),
-                            m.segments.len()
-                        );
-                        text_clip.text(
-                            Pos2::new(block_rect.min.x + 9.0, block_rect.min.y + 25.0),
+                        clip.text(
+                            Pos2::new(block.min.x + 9.0, block.min.y + 25.0),
                             Align2::LEFT_CENTER,
-                            time_range,
+                            format!(
+                                "{}–{} · {} turns",
+                                m.created_at.format("%H:%M"),
+                                end_dt.format("%H:%M"),
+                                m.segments.len()
+                            ),
                             FontId::proportional(10.5),
-                            INK_SECONDARY,
+                            t.text_secondary,
                         );
 
-                        if block_rect.height() >= 48.0 && !m.segments.is_empty() {
-                            let preview = truncate_chars(&m.segments[0].text, 36);
-                            text_clip.text(
-                                Pos2::new(block_rect.min.x + 9.0, block_rect.min.y + 40.0),
-                                Align2::LEFT_CENTER,
-                                preview,
-                                FontId::proportional(10.0),
-                                INK_MUTED,
-                            );
-                        }
-
-                        let hover_tip = format!(
-                            "{}\n{} – {} ({})\n{} transcript turns · Click to open",
+                        let tip = format!(
+                            "{}\n{} – {} ({}) · {} turns",
                             m.title,
                             m.created_at.format("%b %d %H:%M"),
                             end_dt.format("%H:%M"),
                             format_timestamp(m.duration_ms),
                             m.segments.len()
                         );
-                        if resp.on_hover_text(hover_tip).clicked() {
+                        if resp.on_hover_text(tip).clicked() {
                             action = Some(CalendarAction::OpenMeeting(idx));
                         }
                     }
 
-                    // Berry-Jam current time indicator line on Today's column (always on top)
+                    // Live current-time line
                     let now_h = now_time.hour() as f32 + now_time.minute() as f32 / 60.0;
                     if now_h >= start_hour as f32 && now_h <= end_hour as f32 {
                         let days_from_mon = (today - monday).num_days();
                         if days_from_mon >= 0 && (days_from_mon as usize) < days_count {
                             let y = grid_rect.min.y + (now_h - start_hour as f32) * hour_height;
                             let x0 = grid_rect.min.x + time_gutter_w + days_from_mon as f32 * col_w;
-                            p.circle_filled(Pos2::new(x0, y), 4.0, ACCENT_BERRY);
+                            p.circle_filled(Pos2::new(x0, y), 4.0, t.berry);
                             p.line_segment(
                                 [Pos2::new(x0, y), Pos2::new(x0 + col_w, y)],
-                                Stroke::new(1.8_f32, ACCENT_BERRY),
+                                Stroke::new(1.8_f32, t.berry),
                             );
                         }
                     }
@@ -578,6 +565,7 @@ fn render_month_grid(
     allowed: &[usize],
     scheduled: &[ScheduledEvent],
     allowed_sched: &[usize],
+    t: &ThemePalette,
 ) -> Option<CalendarAction> {
     let first_of_month = NaiveDate::from_ymd_opt(anchor_date.year(), anchor_date.month(), 1)
         .unwrap_or(anchor_date);
@@ -587,22 +575,22 @@ fn render_month_grid(
     let mut action: Option<CalendarAction> = None;
 
     egui::Frame::NONE
-        .fill(BG_CARD)
-        .stroke(Stroke::new(1.0_f32, BORDER_WARM))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(Margin::same(10))
+        .fill(t.surface)
+        .stroke(Stroke::new(1.0_f32, t.border))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(Margin::same(12))
         .show(ui, |ui| {
-            let cell_w = ((ui.available_width() - 28.0) / 7.0).max(95.0);
-            let cell_h = ((ui.available_height() - 40.0) / 6.0).max(76.0);
+            let cell_w = ((ui.available_width() - 32.0) / 7.0).max(95.0);
+            let cell_h = ((ui.available_height() - 44.0) / 6.0).max(74.0);
 
             ui.horizontal(|ui| {
                 for name in ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"] {
                     ui.allocate_ui(Vec2::new(cell_w, 20.0), |ui| {
-                        ui.label(RichText::new(name).size(11.0).strong().color(INK_SECONDARY));
+                        ui.label(RichText::new(name).size(10.5).strong().color(t.text_muted));
                     });
                 }
             });
-            ui.separator();
+            ui.add_space(4.0);
 
             for week in 0..6 {
                 ui.horizontal(|ui| {
@@ -612,18 +600,18 @@ fn render_month_grid(
                         let is_today = day == today;
 
                         let bg = if is_today {
-                            ACCENT_AMBER_LIGHT
+                            t.amber_soft
                         } else if in_month {
-                            BG_CARD
+                            t.surface
                         } else {
-                            BG_SUBTLE
+                            t.surface_subtle
                         };
 
                         egui::Frame::NONE
                             .fill(bg)
-                            .stroke(Stroke::new(1.0_f32, BORDER_WARM))
-                            .corner_radius(CornerRadius::same(6))
-                            .inner_margin(Margin::same(5))
+                            .stroke(Stroke::new(1.0_f32, t.border))
+                            .corner_radius(CornerRadius::same(8))
+                            .inner_margin(Margin::same(6))
                             .show(ui, |ui| {
                                 ui.set_min_size(Vec2::new(cell_w - 10.0, cell_h - 10.0));
                                 ui.set_max_size(Vec2::new(cell_w - 10.0, cell_h - 10.0));
@@ -633,29 +621,30 @@ fn render_month_grid(
                                         .size(11.5)
                                         .strong()
                                         .color(if is_today {
-                                            ACCENT_AMBER
+                                            t.amber
                                         } else if in_month {
-                                            INK_PRIMARY
+                                            t.text_primary
                                         } else {
-                                            INK_MUTED
+                                            t.text_muted
                                         }),
                                 );
 
                                 for &idx in allowed {
                                     let m = &meetings[idx];
                                     if m.created_at.date_naive() == day {
-                                        let (mbg, stripe, fg) = calendar_block_palette(&m.id);
-                                        let label = format!(
-                                            "{} {}",
-                                            m.created_at.format("%H:%M"),
-                                            truncate_chars(&m.title, 12)
-                                        );
+                                        let (mbg, stripe, fg) = calendar_block_colors(&m.id, t);
                                         let pill = egui::Button::new(
-                                            RichText::new(label).size(10.5).color(fg),
+                                            RichText::new(format!(
+                                                "{} {}",
+                                                m.created_at.format("%H:%M"),
+                                                truncate_chars(&m.title, 12)
+                                            ))
+                                            .size(10.5)
+                                            .color(fg),
                                         )
                                         .fill(mbg)
                                         .stroke(Stroke::new(1.0_f32, stripe))
-                                        .corner_radius(CornerRadius::same(4));
+                                        .corner_radius(CornerRadius::same(5));
                                         if ui.add(pill).clicked() {
                                             action = Some(CalendarAction::OpenMeeting(idx));
                                         }
@@ -665,17 +654,18 @@ fn render_month_grid(
                                 for &sidx in allowed_sched {
                                     let ev = &scheduled[sidx];
                                     if ev.start.date_naive() == day {
-                                        let label = format!(
-                                            "{} {}",
-                                            ev.start.format("%H:%M"),
-                                            truncate_chars(&ev.title, 11)
-                                        );
                                         let pill = egui::Button::new(
-                                            RichText::new(label).size(10.0).color(ACCENT_MATCHA),
+                                            RichText::new(format!(
+                                                "{} {}",
+                                                ev.start.format("%H:%M"),
+                                                truncate_chars(&ev.title, 11)
+                                            ))
+                                            .size(10.0)
+                                            .color(t.matcha),
                                         )
-                                        .fill(BG_CARD)
-                                        .stroke(Stroke::new(1.0_f32, ACCENT_MATCHA))
-                                        .corner_radius(CornerRadius::same(4));
+                                        .fill(t.surface)
+                                        .stroke(Stroke::new(1.0_f32, t.matcha))
+                                        .corner_radius(CornerRadius::same(5));
                                         if ui.add(pill).clicked() {
                                             action = Some(CalendarAction::StartScheduled(ev.clone()));
                                         }

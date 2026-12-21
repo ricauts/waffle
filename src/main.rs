@@ -6,8 +6,10 @@ mod brand;
 mod calendar;
 mod call_names;
 mod config;
+mod design;
 mod diarize;
 mod echo_dedup;
+mod glass;
 mod ics;
 mod memory;
 mod models;
@@ -67,19 +69,23 @@ fn main() -> eframe::Result<()> {
     let cfg = load_config();
     let launch_mini = args.iter().any(|a| a == "--mini") || cfg.start_in_mini_popup;
 
+    // Transparent + frameless viewport enables true Windows 11 Acrylic/Mica frosted glass
+    // and modern custom-chrome window design (no legacy OS titlebar).
     let mut viewport = egui::ViewportBuilder::default()
         .with_title(format!("{} — {}", APP_NAME, APP_TAGLINE))
-        .with_icon(build_window_icon());
+        .with_icon(build_window_icon())
+        .with_transparent(true)
+        .with_decorations(false);
 
     if launch_mini {
         viewport = viewport
-            .with_inner_size([450.0, 212.0])
-            .with_min_inner_size([380.0, 182.0])
+            .with_inner_size([436.0, 148.0])
+            .with_min_inner_size([380.0, 138.0])
             .with_always_on_top();
     } else {
         viewport = viewport
-            .with_inner_size([1220.0, 790.0])
-            .with_min_inner_size([880.0, 580.0]);
+            .with_inner_size([1240.0, 800.0])
+            .with_min_inner_size([900.0, 600.0]);
     }
 
     let options = eframe::NativeOptions {
