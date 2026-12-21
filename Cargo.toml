@@ -1,6 +1,6 @@
 [package]
 name = "waffle"
-version = "0.6.5"
+version = "0.6.6"
 edition = "2021"
 description = "Waffle — Open-source, pure-Rust Windows meeting recorder, BYOK/local real-time transcriber, glass UI & Teams calendar"
 

@@ -117,9 +117,9 @@
     const colContrast = cs.getPropertyValue('--matcha').trim() || '#46A88C';
     const colIdle = cs.getPropertyValue('--border-strong').trim() || 'rgba(128,128,128,0.28)';
 
-    const bars = S.window_mode === 'mini' ? 14 : BARS;
+    const bars = S.window_mode === 'mini' ? Math.max(5, Math.min(10, Math.floor(rect.width / 5.5))) : BARS;
     const offset = BARS - bars;
-    const gap = S.window_mode === 'mini' ? 3 : 3;
+    const gap = S.window_mode === 'mini' ? 2.5 : 3;
     const bw = Math.max(2, Math.floor(((rect.width - gap * (bars - 1)) / bars) * 2) / 2);
     const totalW = bars * bw + (bars - 1) * gap;
     const startX = (rect.width - totalW) / 2;
@@ -195,35 +195,33 @@
     send('save_config', updated);
   };
 
-  // ================= NANO TRANSLUCENT GLASS BAR (380×52) =================
+  // ================= ULTRA-COMPACT NANO GLASS BAR (276×44) =================
   const renderMini = () => {
     const isRec = S.is_recording;
     const isPaused = S.is_paused;
-    const srcLabel = S.config.capture_mode === 'MicAndSystem' ? 'Mic+Spk' : S.config.capture_mode === 'MicOnly' ? 'Mic' : 'Spk';
 
     return `
       <div class="mini-shell">
-        <div class="mini-pill" data-drag title="${esc(S.status_line || 'Waffle')}">
-          <div class="mini-drag" data-drag>
-            ${WAFFLE_LOGO(22, isRec && !isPaused)}
+        <div class="mini-pill" data-drag title="${esc(S.status_line || 'Waffle — Drag to move')}">
+          <div class="mini-drag" data-drag style="gap:6px">
+            ${WAFFLE_LOGO(20, isRec && !isPaused)}
             ${isRec
-              ? `<span class="pill ${isPaused ? 'pill-amber' : 'pill-berry'}" style="padding:2px 8px" data-drag><span class="pulse-dot" style="${isPaused ? 'animation:none;background:var(--amber)' : ''}"></span><span id="liveTimer" style="font-family:var(--font-mono);font-size:11px" data-drag>${fmtTime(liveElapsedMs)}</span></span>`
-              : `<span style="font-weight:700;font-size:13px;letter-spacing:-0.025em" data-drag>Waffle</span>`}
+              ? `<span id="liveTimer" data-drag style="font-family:var(--font-mono);font-size:11.5px;font-weight:700;color:${isPaused ? 'var(--amber)' : 'var(--berry)'}">${fmtTime(liveElapsedMs)}</span>`
+              : ''}
           </div>
 
-          <div style="display:flex;align-items:center;gap:5px">
+          <div style="display:flex;align-items:center;gap:5px;flex-shrink:0">
             ${!isRec
-              ? `<button class="btn btn-sm btn-record" onclick="W.startRec()">● Rec</button>`
+              ? `<button class="btn btn-sm btn-record" style="height:26px;padding:0 11px;font-size:11.5px" onclick="W.startRec()">● Rec</button>`
               : `<button class="mini-icon-circle" onclick="W.togglePause()" title="${isPaused ? 'Resume' : 'Pause'}">${isPaused ? '▶' : '⏸'}</button>
-                 <button class="btn btn-sm btn-stop" onclick="W.stopRec()">■ Save</button>`}
+                 <button class="btn btn-sm btn-stop" style="height:26px;padding:0 10px;font-size:11px" onclick="W.stopRec()">■ Save</button>`}
           </div>
 
           <canvas id="waveCanvas" class="mini-wave"></canvas>
 
-          <div style="display:flex;align-items:center;gap:3px">
-            <button class="mini-src-chip" ${isRec ? 'disabled' : ''} onclick="W.cycleMode()" title="Audio source">${srcLabel}</button>
-            <button class="icon-btn" style="width:26px;height:26px" title="Open Dashboard" onclick="W.setMode('dashboard')">${IC.expand}</button>
-            <button class="icon-btn" style="width:26px;height:26px" title="Hide to Tray" onclick="W.hideTray()">${IC.minus}</button>
+          <div style="display:flex;align-items:center;gap:2px;flex-shrink:0">
+            <button class="icon-btn" style="width:24px;height:24px" title="Open Dashboard" onclick="W.setMode('dashboard')">${IC.expand}</button>
+            <button class="icon-btn" style="width:24px;height:24px" title="Hide to Tray" onclick="W.hideTray()">${IC.minus}</button>
           </div>
         </div>
       </div>`;

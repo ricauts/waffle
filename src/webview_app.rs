@@ -438,9 +438,9 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
 
     if launch_mini {
         wb = wb
-            .with_inner_size(LogicalSize::new(380.0, 52.0))
-            .with_min_inner_size(LogicalSize::new(380.0, 52.0))
-            .with_max_inner_size(LogicalSize::new(380.0, 52.0))
+            .with_inner_size(LogicalSize::new(276.0, 44.0))
+            .with_min_inner_size(LogicalSize::new(276.0, 44.0))
+            .with_max_inner_size(LogicalSize::new(276.0, 44.0))
             .with_resizable(false)
             .with_always_on_top(true);
     } else {
@@ -835,17 +835,17 @@ fn push_state(webview: &wry::WebView, state: &Arc<Mutex<CoreState>>) {
 
 fn position_nano_pill(window: &Window, steal_focus: bool) {
     let scale = window.scale_factor();
-    let phys_w = (380.0 * scale).round() as i32;
-    let phys_h = (52.0 * scale).round() as i32;
+    let phys_w = (276.0 * scale).round() as i32;
+    let phys_h = (44.0 * scale).round() as i32;
     let (x, y) = if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
         let sz = mon.size();
         let pos = mon.position();
         // Float cleanly at top-center (Dynamic Island style), draggable anywhere
         let cx = pos.x + ((sz.width as i32 - phys_w) / 2).max(16);
-        let cy = pos.y + (18.0 * scale).round() as i32;
+        let cy = pos.y + (16.0 * scale).round() as i32;
         (cx, cy)
     } else {
-        (420, 24)
+        (420, 20)
     };
     set_window_rect_win32(window, x, y, phys_w, phys_h, true, steal_focus);
 }
@@ -872,9 +872,9 @@ fn switch_window_mode(
         window.set_maximized(false);
         window.set_resizable(false);
         window.set_always_on_top(true);
-        window.set_min_inner_size(Some(LogicalSize::new(380.0, 52.0)));
-        window.set_max_inner_size(Some(LogicalSize::new(380.0, 52.0)));
-        window.set_inner_size(LogicalSize::new(380.0, 52.0));
+        window.set_min_inner_size(Some(LogicalSize::new(276.0, 44.0)));
+        window.set_max_inner_size(Some(LogicalSize::new(276.0, 44.0)));
+        window.set_inner_size(LogicalSize::new(276.0, 44.0));
         position_nano_pill(window, steal_focus);
         apply_window_glass(window, GlassStyle::PopoverAcrylic, dark);
     } else {

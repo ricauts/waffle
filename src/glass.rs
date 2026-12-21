@@ -48,26 +48,42 @@ pub fn apply_window_glass(window: &Window, style: GlassStyle, dark_mode: bool) {
                 std::mem::size_of_val(&dark_val) as u32,
             );
 
-            // DWMSBT_TRANSIENTWINDOW (3) = Acrylic frosted glass, DWMSBT_MAINWINDOW (2) = Mica
-            let backdrop: i32 = match style {
-                GlassStyle::PopoverAcrylic => 3,
-                GlassStyle::DashboardMica => 2,
-            };
-            let hr = DwmSetWindowAttribute(
-                hwnd,
-                DWMWA_SYSTEMBACKDROP_TYPE as u32,
-                &backdrop as *const _ as *const _,
-                std::mem::size_of_val(&backdrop) as u32,
-            );
-
-            if hr != 0 {
-                let tint = match (style, dark_mode) {
-                    (GlassStyle::PopoverAcrylic, true) => Some((22, 18, 14, 175)),
-                    (GlassStyle::PopoverAcrylic, false) => Some((251, 248, 243, 185)),
-                    (GlassStyle::DashboardMica, true) => Some((18, 15, 12, 232)),
-                    (GlassStyle::DashboardMica, false) => Some((251, 248, 243, 238)),
-                };
-                let _ = window_vibrancy::apply_acrylic(window, tint);
+            match style {
+                GlassStyle::PopoverAcrylic => {
+                    // Use SetWindowCompositionAttribute Acrylic directly for true, crystal-clear
+                    // translucent frosted glass on frameless Windows 11 popover windows!
+                    let none_backdrop: i32 = 1; // DWMSBT_NONE so Win11 doesn't stack an opaque sheet
+                    let _ = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                        &none_backdrop as *const _ as *const _,
+                        std::mem::size_of_val(&none_backdrop) as u32,
+                    );
+                    let tint = if dark_mode {
+                        Some((22, 17, 15, 135))
+                    } else {
+                        Some((252, 244, 238, 125))
+                    };
+                    let _ = window_vibrancy::apply_acrylic(window, tint);
+                }
+                GlassStyle::DashboardMica => {
+                    // DWMSBT_MAINWINDOW (2) = Native Windows 11 Mica material
+                    let backdrop: i32 = 2;
+                    let hr = DwmSetWindowAttribute(
+                        hwnd,
+                        DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                        &backdrop as *const _ as *const _,
+                        std::mem::size_of_val(&backdrop) as u32,
+                    );
+                    if hr != 0 {
+                        let tint = if dark_mode {
+                            Some((20, 16, 15, 232))
+                        } else {
+                            Some((253, 247, 243, 238))
+                        };
+                        let _ = window_vibrancy::apply_acrylic(window, tint);
+                    }
+                }
             }
         }
     }
