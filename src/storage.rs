@@ -93,6 +93,15 @@ pub fn render_meeting_markdown(meeting: &Meeting) -> String {
         meeting.provider_used, meeting.model_used
     ));
 
+    if !meeting.ai_summary.trim().is_empty() {
+        out.push_str("## AI Summary\n\n");
+        if !meeting.ai_summary_provider.is_empty() {
+            out.push_str(&format!("_Generated via {}_\n\n", meeting.ai_summary_provider));
+        }
+        out.push_str(meeting.ai_summary.trim());
+        out.push_str("\n\n");
+    }
+
     if !meeting.notes_markdown.trim().is_empty() {
         out.push_str("## Notes\n\n");
         out.push_str(meeting.notes_markdown.trim());

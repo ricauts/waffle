@@ -1,4 +1,6 @@
 /target
 /meetings
+/plugins
 config.json
+memory.json
 *.log

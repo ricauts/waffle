@@ -1,3 +1,4 @@
+mod ai;
 mod audio;
 mod autodetect;
 mod benchmark;
@@ -8,7 +9,9 @@ mod config;
 mod diarize;
 mod echo_dedup;
 mod ics;
+mod memory;
 mod models;
+mod plugins;
 mod storage;
 mod transcribe;
 mod tray;
@@ -45,6 +48,18 @@ fn main() -> eframe::Result<()> {
         println!("Output Loopback Devices:");
         for d in &devs.output_loopback_devices {
             println!("  - {}", d);
+        }
+        return Ok(());
+    }
+
+    // CLI provider probe: `waffle --providers` shows detected subscriptions & local AI runtimes
+    if args.iter().any(|a| a == "--providers") {
+        let cfg = load_config();
+        let providers = ai::probe_connected_providers(&cfg);
+        println!("=== Waffle Connected AI Providers & Local Runtimes ===");
+        for p in providers {
+            let mark = if p.detected { "[CONNECTED]" } else { "[offline]  " };
+            println!("{} {} — {}", mark, p.kind.label(), p.detail);
         }
         return Ok(());
     }

@@ -1,6 +1,10 @@
 //! Waffle — Clean, minimalist native Windows desktop UI + floating Mini Recorder pop-up +
 //! Microsoft Teams-style Meeting Calendar + System Tray + Meeting Auto-Detector.
 
+use crate::ai::{
+    apply_memories_from_ai_output, build_ask_prompt, build_summary_prompt, probe_connected_providers,
+    run_ai_completion, strip_memory_tags_for_display, AiTaskResult, ConnectedProviderStatus,
+};
 use crate::audio::{list_audio_devices, AudioPipelineMessage, CaptureSession};
 use crate::autodetect::{detect_active_meeting, set_keep_awake, DetectedMeeting};
 use crate::benchmark::{
@@ -17,9 +21,14 @@ use crate::call_names::{CallNameWatcher, SpeakerNameTimeline};
 use crate::config::{load_config, save_config};
 use crate::echo_dedup::insert_with_echo_dedup;
 use crate::ics::{fetch_ics_url, find_current_scheduled_event, load_ics_file, ScheduledEvent};
+use crate::memory::{MemoryKind, MemoryVault};
 use crate::models::{
-    format_timestamp, AppConfig, AudioChannel, AudioDeviceList, CaptureMode, Meeting,
-    PipelineEvent, ProviderKind, TranscriptSegment,
+    format_timestamp, AiProviderKind, AppConfig, AudioChannel, AudioDeviceList, CaptureMode,
+    Meeting, PipelineEvent, ProviderKind, SummaryTemplate, TranscriptSegment,
+};
+use crate::plugins::{
+    delete_plugin, is_plugin_installed, plugin_catalog, spawn_plugin_download, DownloadUpdate,
+    PluginCategory, PluginSpec,
 };
 use crate::storage::{
     collect_active_speakers, delete_meeting, load_all_meetings, meeting_dir, open_in_explorer,
@@ -49,6 +58,8 @@ enum WindowMode {
 enum SidebarView {
     Calendar,
     Meetings,
+    Memory,
+    Plugins,
     Settings,
     Benchmarks,
 }
@@ -56,6 +67,7 @@ enum SidebarView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WorkspaceTab {
     DocumentAndNotes,
+    AiSummary,
     RawTranscript,
     Efficiency,
 }
@@ -85,6 +97,26 @@ pub struct TranscribeApp {
     scheduled_events: Vec<ScheduledEvent>,
     ics_rx: Option<std_mpsc::Receiver<Result<Vec<ScheduledEvent>, String>>>,
     ics_syncing: bool,
+
+    // AI Summary, Q&A, Connected Plans, Memory Vault & Downloadable Plugins
+    memory_vault: MemoryVault,
+    memory_search: String,
+    new_mem_kind: MemoryKind,
+    new_mem_subject: String,
+    new_mem_content: String,
+
+    connected_providers: Vec<ConnectedProviderStatus>,
+    ai_busy: bool,
+    ai_rx: Option<std_mpsc::Receiver<Result<AiTaskResult, String>>>,
+    ask_input: String,
+    ask_all_meetings: bool,
+    ask_answer: String,
+    ask_meta: String,
+
+    plugin_catalog: Vec<PluginSpec>,
+    plugin_dl_tx: std_mpsc::Sender<DownloadUpdate>,
+    plugin_dl_rx: std_mpsc::Receiver<DownloadUpdate>,
+    plugin_progress: BTreeMap<String, (u64, Option<u64>, String)>,
 
     meetings: Vec<Meeting>,
     selected_meeting_idx: Option<usize>,
@@ -183,6 +215,10 @@ impl TranscribeApp {
             });
         }
 
+        let connected_providers = probe_connected_providers(&config);
+        let memory_vault = MemoryVault::load();
+        let (plugin_dl_tx, plugin_dl_rx) = std_mpsc::channel();
+
         let mut app = Self {
             rt,
             config,
@@ -205,6 +241,22 @@ impl TranscribeApp {
             scheduled_events: Vec::new(),
             ics_rx: None,
             ics_syncing: false,
+            memory_vault,
+            memory_search: String::new(),
+            new_mem_kind: MemoryKind::Fact,
+            new_mem_subject: String::new(),
+            new_mem_content: String::new(),
+            connected_providers,
+            ai_busy: false,
+            ai_rx: None,
+            ask_input: String::new(),
+            ask_all_meetings: false,
+            ask_answer: String::new(),
+            ask_meta: String::new(),
+            plugin_catalog: plugin_catalog(),
+            plugin_dl_tx,
+            plugin_dl_rx,
+            plugin_progress: BTreeMap::new(),
             meetings,
             selected_meeting_idx: Some(0),
             search_query: String::new(),
@@ -654,6 +706,179 @@ impl TranscribeApp {
                 }
             }
         }
+
+        // 4. Receive completed AI Summary / Ask Q&A results
+        if let Some(rx) = &self.ai_rx {
+            if let Ok(res) = rx.try_recv() {
+                self.ai_busy = false;
+                self.ai_rx = None;
+                match res {
+                    Ok(ai_res) => {
+                        if ai_res.is_summary {
+                            let added_mem = if self.config.auto_extract_memory_on_summary {
+                                let n = apply_memories_from_ai_output(
+                                    &ai_res.extracted_raw,
+                                    &mut self.memory_vault,
+                                    ai_res.meeting_id.clone(),
+                                    ai_res.meeting_title.clone(),
+                                );
+                                if n > 0 {
+                                    let _ = self.memory_vault.save();
+                                }
+                                n
+                            } else {
+                                0
+                            };
+
+                            if let Some(mid) = &ai_res.meeting_id {
+                                if let Some(m) = self.meetings.iter_mut().find(|m| &m.id == mid) {
+                                    m.ai_summary = ai_res.output_markdown.clone();
+                                    m.ai_summary_provider = ai_res.provider_label.clone();
+                                    let _ = save_meeting(m);
+                                }
+                            }
+                            self.status_line = format!(
+                                "AI Summary generated via {} in {:.1}s (+{} memories saved).",
+                                ai_res.provider_label,
+                                ai_res.latency_ms as f64 / 1000.0,
+                                added_mem
+                            );
+                        } else {
+                            self.ask_answer = ai_res.output_markdown;
+                            self.ask_meta = format!(
+                                "Answered via {} in {:.1}s",
+                                ai_res.provider_label,
+                                ai_res.latency_ms as f64 / 1000.0
+                            );
+                            self.status_line = self.ask_meta.clone();
+                        }
+                    }
+                    Err(e) => {
+                        self.last_error = Some(format!("AI error: {}", e));
+                    }
+                }
+            }
+        }
+
+        // 5. Receive downloadable plugin progress updates
+        let mut dl_updates = Vec::new();
+        while let Ok(u) = self.plugin_dl_rx.try_recv() {
+            dl_updates.push(u);
+        }
+        for upd in dl_updates {
+            match upd {
+                DownloadUpdate::Progress {
+                    plugin_id,
+                    downloaded_bytes,
+                    total_bytes,
+                    stage,
+                } => {
+                    self.plugin_progress
+                        .insert(plugin_id, (downloaded_bytes, total_bytes, stage));
+                }
+                DownloadUpdate::Finished { plugin_id, message } => {
+                    self.plugin_progress.remove(&plugin_id);
+                    self.connected_providers = probe_connected_providers(&self.config);
+                    self.status_line = message;
+                }
+                DownloadUpdate::Failed { plugin_id, error } => {
+                    self.plugin_progress.remove(&plugin_id);
+                    self.last_error = Some(format!("Plugin '{}' download failed: {}", plugin_id, error));
+                }
+            }
+        }
+    }
+
+    fn trigger_ai_summary(&mut self, idx: usize) {
+        if self.ai_busy || idx >= self.meetings.len() {
+            return;
+        }
+        let meeting = self.meetings[idx].clone();
+        let mem_ctx = if self.config.use_memory_in_ai {
+            let query = format!("{} {}", meeting.title, meeting.notes_markdown);
+            self.memory_vault
+                .build_context_block(&query, &self.meetings, Some(&meeting.id))
+        } else {
+            String::new()
+        };
+
+        let (sys, usr) = build_summary_prompt(
+            &meeting,
+            self.config.default_summary_template,
+            &mem_ctx,
+            self.config.auto_extract_memory_on_summary,
+        );
+        let cfg = self.config.clone();
+        let provider_label = format!(
+            "{} ({})",
+            cfg.ai_provider.label(),
+            if cfg.active_ai_model().is_empty() {
+                "default".to_string()
+            } else {
+                cfg.active_ai_model()
+            }
+        );
+
+        let (tx, rx) = std_mpsc::channel();
+        self.ai_rx = Some(rx);
+        self.ai_busy = true;
+        self.last_error = None;
+        self.status_line = format!("Generating AI summary via {}...", cfg.ai_provider.label());
+
+        self.rt.spawn(async move {
+            let res = run_ai_completion(&cfg, &sys, &usr)
+                .await
+                .map(|(raw, lat)| AiTaskResult {
+                    output_markdown: strip_memory_tags_for_display(&raw),
+                    extracted_raw: raw,
+                    provider_label,
+                    latency_ms: lat,
+                    meeting_id: Some(meeting.id),
+                    meeting_title: Some(meeting.title),
+                    is_summary: true,
+                })
+                .map_err(|e| e.to_string());
+            let _ = tx.send(res);
+        });
+    }
+
+    fn trigger_ai_ask(&mut self, idx: Option<usize>) {
+        let q = self.ask_input.trim().to_string();
+        if self.ai_busy || q.is_empty() {
+            return;
+        }
+        let current = idx.and_then(|i| self.meetings.get(i));
+        let (sys, usr) = build_ask_prompt(
+            &q,
+            current,
+            &self.meetings,
+            &self.memory_vault,
+            self.ask_all_meetings,
+        );
+        let cfg = self.config.clone();
+        let provider_label = cfg.ai_provider.label().to_string();
+
+        let (tx, rx) = std_mpsc::channel();
+        self.ai_rx = Some(rx);
+        self.ai_busy = true;
+        self.last_error = None;
+        self.status_line = format!("Asking {}...", provider_label);
+
+        self.rt.spawn(async move {
+            let res = run_ai_completion(&cfg, &sys, &usr)
+                .await
+                .map(|(raw, lat)| AiTaskResult {
+                    output_markdown: raw.clone(),
+                    extracted_raw: raw,
+                    provider_label,
+                    latency_ms: lat,
+                    meeting_id: None,
+                    meeting_title: None,
+                    is_summary: false,
+                })
+                .map_err(|e| e.to_string());
+            let _ = tx.send(res);
+        });
     }
 
     fn drain_pipeline_events(&mut self) {
@@ -794,8 +1019,13 @@ impl eframe::App for TranscribeApp {
             }
         }
 
-        if self.capture_session.is_some() || self.ui_rx.is_some() {
-            ctx.request_repaint_after(std::time::Duration::from_millis(50));
+        if self.capture_session.is_some()
+            || self.ui_rx.is_some()
+            || self.ai_busy
+            || !self.plugin_progress.is_empty()
+            || self.ics_syncing
+        {
+            ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
 
         match self.window_mode {
@@ -1155,6 +1385,8 @@ impl TranscribeApp {
                 match self.sidebar_view {
                     SidebarView::Calendar => self.render_calendar_view(ui),
                     SidebarView::Meetings => self.render_meeting_workspace(ui, ctx),
+                    SidebarView::Memory => self.render_memory_view(ui),
+                    SidebarView::Plugins => self.render_plugins_view(ui),
                     SidebarView::Settings => self.render_settings_view(ui),
                     SidebarView::Benchmarks => self.render_benchmarks_view(ui),
                 }
@@ -1251,7 +1483,7 @@ impl TranscribeApp {
 
         egui::ScrollArea::vertical()
             .id_salt("meeting_list")
-            .max_height((ui.available_height() - 105.0).max(120.0))
+            .max_height((ui.available_height() - 165.0).max(110.0))
             .show(ui, |ui| {
                 for (idx, m) in self.meetings.iter().enumerate() {
                     if !query.is_empty()
@@ -1339,21 +1571,43 @@ impl TranscribeApp {
             if ui
                 .selectable_label(
                     self.sidebar_view == SidebarView::Benchmarks,
-                    RichText::new("Benchmarks & Cost vs Apps").size(12.5),
+                    RichText::new("Benchmarks vs Yogurt & Apps").size(12.5),
                 )
                 .clicked()
             {
                 self.sidebar_view = SidebarView::Benchmarks;
             }
-            ui.add_space(4.0);
+            ui.add_space(3.0);
             if ui
                 .selectable_label(
                     self.sidebar_view == SidebarView::Settings,
-                    RichText::new("Settings & API Keys (BYOK)").size(12.5),
+                    RichText::new("Providers, Plans & Settings").size(12.5),
                 )
                 .clicked()
             {
+                self.connected_providers = probe_connected_providers(&self.config);
                 self.sidebar_view = SidebarView::Settings;
+            }
+            ui.add_space(3.0);
+            if ui
+                .selectable_label(
+                    self.sidebar_view == SidebarView::Plugins,
+                    RichText::new("Plugins & Local Models").size(12.5),
+                )
+                .clicked()
+            {
+                self.sidebar_view = SidebarView::Plugins;
+            }
+            ui.add_space(3.0);
+            if ui
+                .selectable_label(
+                    self.sidebar_view == SidebarView::Memory,
+                    RichText::new(format!("Memory Vault ({})", self.memory_vault.entries.len()))
+                        .size(12.5),
+                )
+                .clicked()
+            {
+                self.sidebar_view = SidebarView::Memory;
             }
             ui.separator();
         });
@@ -1669,6 +1923,11 @@ impl TranscribeApp {
             );
             ui.selectable_value(
                 &mut self.workspace_tab,
+                WorkspaceTab::AiSummary,
+                RichText::new("AI Summary & Ask").size(13.5),
+            );
+            ui.selectable_value(
+                &mut self.workspace_tab,
                 WorkspaceTab::RawTranscript,
                 RichText::new("Raw Transcript").size(13.5),
             );
@@ -1683,6 +1942,7 @@ impl TranscribeApp {
 
         match self.workspace_tab {
             WorkspaceTab::DocumentAndNotes => self.render_document_tab(ui, idx),
+            WorkspaceTab::AiSummary => self.render_ai_summary_tab(ui, idx),
             WorkspaceTab::RawTranscript => self.render_raw_tab(ui, idx),
             WorkspaceTab::Efficiency => self.render_efficiency_tab(ui, idx),
         }
@@ -1848,6 +2108,555 @@ impl TranscribeApp {
                         }
                     });
             });
+    }
+
+    fn render_ai_summary_tab(&mut self, ui: &mut egui::Ui, idx: usize) {
+        let mut trigger_sum = false;
+        let mut trigger_ask = false;
+
+        // Top controls bar: Template selector + Active AI Provider + Generate button
+        egui::Frame::NONE
+            .fill(BG_SUBTLE)
+            .stroke(Stroke::new(1.0_f32, BORDER_WARM))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::symmetric(12, 9))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Template:").size(12.0).color(INK_SECONDARY));
+                    egui::ComboBox::from_id_salt("sum_tpl_combo")
+                        .selected_text(self.config.default_summary_template.label())
+                        .width(220.0)
+                        .show_ui(ui, |ui| {
+                            for &tpl in SummaryTemplate::all() {
+                                if ui
+                                    .selectable_value(
+                                        &mut self.config.default_summary_template,
+                                        tpl,
+                                        tpl.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    let _ = save_config(&self.config);
+                                }
+                            }
+                        });
+
+                    ui.add_space(6.0);
+                    ui.label(RichText::new("Engine:").size(12.0).color(INK_SECONDARY));
+                    let prev_ai = self.config.ai_provider;
+                    egui::ComboBox::from_id_salt("sum_ai_provider_combo")
+                        .selected_text(self.config.ai_provider.label())
+                        .width(240.0)
+                        .show_ui(ui, |ui| {
+                            for &p in AiProviderKind::all() {
+                                ui.selectable_value(&mut self.config.ai_provider, p, p.label());
+                            }
+                        });
+                    if self.config.ai_provider != prev_ai {
+                        self.config.ai_model = self.config.ai_provider.default_model().to_string();
+                        let _ = save_config(&self.config);
+                    }
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let btn = egui::Button::new(
+                            RichText::new(if self.ai_busy {
+                                "Generating..."
+                            } else {
+                                "Generate Summary"
+                            })
+                            .strong()
+                            .color(Color32::WHITE),
+                        )
+                        .fill(ACCENT_MATCHA)
+                        .corner_radius(CornerRadius::same(8));
+                        if ui.add_enabled(!self.ai_busy, btn).clicked() {
+                            trigger_sum = true;
+                        }
+                    });
+                });
+            });
+
+        if trigger_sum {
+            self.trigger_ai_summary(idx);
+        }
+
+        ui.add_space(10.0);
+
+        // AI Summary Card (editable + auto-saved to meeting.md)
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("AI Meeting Summary")
+                    .size(13.5)
+                    .strong()
+                    .color(INK_PRIMARY),
+            );
+            if !self.meetings[idx].ai_summary_provider.is_empty() {
+                ui.label(
+                    RichText::new(format!("via {}", self.meetings[idx].ai_summary_provider))
+                        .size(11.5)
+                        .color(ACCENT_MATCHA),
+                );
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if !self.meetings[idx].ai_summary.is_empty() && ui.small_button("Copy Summary").clicked() {
+                    ui.ctx().copy_text(self.meetings[idx].ai_summary.clone());
+                    self.status_line = "Copied AI summary to clipboard.".into();
+                }
+            });
+        });
+        ui.add_space(4.0);
+
+        let sum_changed = egui::Frame::NONE
+            .fill(BG_CARD)
+            .stroke(Stroke::new(1.0_f32, BORDER_WARM))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::same(12))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("ai_summary_scroll")
+                    .max_height((ui.available_height() * 0.52).clamp(130.0, 320.0))
+                    .show(ui, |ui| {
+                        ui.add(
+                            egui::TextEdit::multiline(&mut self.meetings[idx].ai_summary)
+                                .hint_text("Click 'Generate Summary' to turn your notes + transcript + cross-meeting memory into a crisp brief using your Claude/Codex/Antigravity plan, BYOK API key, or local llama.cpp model.")
+                                .frame(false)
+                                .desired_width(ui.available_width())
+                                .desired_rows(8),
+                        )
+                        .changed()
+                    })
+                    .inner
+            })
+            .inner;
+
+        if sum_changed {
+            let _ = save_meeting(&self.meetings[idx]);
+        }
+
+        ui.add_space(12.0);
+
+        // Ask Waffle (Single Meeting or Across All Meetings + Memory Vault)
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Ask Waffle")
+                    .size(13.5)
+                    .strong()
+                    .color(INK_PRIMARY),
+            );
+            ui.checkbox(
+                &mut self.ask_all_meetings,
+                "Search across ALL meetings + Memory Vault",
+            );
+        });
+        ui.add_space(4.0);
+
+        ui.horizontal(|ui| {
+            let resp = ui.add(
+                egui::TextEdit::singleline(&mut self.ask_input)
+                    .hint_text("e.g. What did we decide about pricing? Who owns the Windows release?")
+                    .desired_width((ui.available_width() - 95.0).max(200.0)),
+            );
+            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                trigger_ask = true;
+            }
+            if ui
+                .add_enabled(!self.ai_busy, egui::Button::new("Ask"))
+                .clicked()
+            {
+                trigger_ask = true;
+            }
+        });
+
+        if trigger_ask {
+            self.trigger_ai_ask(Some(idx));
+        }
+
+        if !self.ask_answer.is_empty() {
+            ui.add_space(8.0);
+            egui::Frame::NONE
+                .fill(BG_CARD)
+                .stroke(Stroke::new(1.0_f32, BORDER_WARM))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(12))
+                .show(ui, |ui| {
+                    if !self.ask_meta.is_empty() {
+                        ui.label(RichText::new(&self.ask_meta).size(11.0).color(ACCENT_MATCHA));
+                        ui.add_space(4.0);
+                    }
+                    egui::ScrollArea::vertical()
+                        .id_salt("ask_answer_scroll")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(&self.ask_answer).size(13.0).color(INK_PRIMARY));
+                        });
+                });
+        }
+    }
+
+    fn render_plugins_view(&mut self, ui: &mut egui::Ui) {
+        ui.label(
+            RichText::new("Plugins & Downloadable Local AI Models")
+                .size(21.0)
+                .strong(),
+        );
+        ui.label(
+            RichText::new("Keep Waffle lightweight (~10 MB) and download local offline engines on demand — whisper.cpp for offline transcription and llama.cpp + GGUF models for 100% private offline summaries.")
+                .size(12.0)
+                .color(INK_SECONDARY),
+        );
+        ui.add_space(12.0);
+
+        let specs = self.plugin_catalog.clone();
+        egui::ScrollArea::vertical().show(ui, |ui| {
+            for cat in [
+                PluginCategory::LocalSpeechEngine,
+                PluginCategory::LocalSpeechModel,
+                PluginCategory::LocalLlmEngine,
+                PluginCategory::LocalLlmModel,
+            ] {
+                ui.label(
+                    RichText::new(cat.label())
+                        .size(14.5)
+                        .strong()
+                        .color(INK_PRIMARY),
+                );
+                ui.add_space(6.0);
+
+                for spec in specs.iter().filter(|s| s.category == cat) {
+                    let installed = is_plugin_installed(spec);
+                    let progress = self.plugin_progress.get(spec.id).cloned();
+
+                    egui::Frame::NONE
+                        .fill(BG_CARD)
+                        .stroke(Stroke::new(
+                            1.0_f32,
+                            if installed { ACCENT_MATCHA } else { BORDER_WARM },
+                        ))
+                        .corner_radius(CornerRadius::same(10))
+                        .inner_margin(Margin::symmetric(14, 10))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.vertical(|ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.label(
+                                            RichText::new(spec.name)
+                                                .size(13.5)
+                                                .strong()
+                                                .color(INK_PRIMARY),
+                                        );
+                                        ui.label(
+                                            RichText::new(spec.size_label)
+                                                .size(11.5)
+                                                .color(INK_SECONDARY),
+                                        );
+                                        if installed {
+                                            egui::Frame::NONE
+                                                .fill(ACCENT_MATCHA_LIGHT)
+                                                .corner_radius(CornerRadius::same(8))
+                                                .inner_margin(Margin::symmetric(7, 1))
+                                                .show(ui, |ui| {
+                                                    ui.label(
+                                                        RichText::new("Installed")
+                                                            .size(10.5)
+                                                            .strong()
+                                                            .color(ACCENT_MATCHA),
+                                                    );
+                                                });
+                                        }
+                                    });
+                                    ui.label(
+                                        RichText::new(spec.description)
+                                            .size(12.0)
+                                            .color(INK_SECONDARY),
+                                    );
+                                });
+
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if progress.is_some() {
+                                            ui.label(
+                                                RichText::new("Downloading...")
+                                                    .size(12.0)
+                                                    .color(ACCENT_AMBER),
+                                            );
+                                        } else if installed {
+                                            if ui.small_button("Remove").clicked() {
+                                                if let Err(e) = delete_plugin(spec) {
+                                                    self.last_error =
+                                                        Some(format!("Remove failed: {}", e));
+                                                } else {
+                                                    self.status_line =
+                                                        format!("Removed plugin '{}'.", spec.name);
+                                                }
+                                            }
+                                            // 1-click "Use Now" for downloaded models
+                                            if spec.category == PluginCategory::LocalSpeechModel {
+                                                if ui.button("Use for STT").clicked() {
+                                                    let fname = std::path::Path::new(spec.install_rel_path)
+                                                        .file_name()
+                                                        .and_then(|s| s.to_str())
+                                                        .unwrap_or("ggml-base.en.bin")
+                                                        .to_string();
+                                                    self.config.provider = ProviderKind::LocalWhisper;
+                                                    self.config.model = fname;
+                                                    let _ = save_config(&self.config);
+                                                    self.status_line = format!(
+                                                        "Switched transcription to Local Whisper ({}).",
+                                                        spec.name
+                                                    );
+                                                }
+                                            } else if spec.category == PluginCategory::LocalLlmModel {
+                                                if ui.button("Use for AI").clicked() {
+                                                    let fname = std::path::Path::new(spec.install_rel_path)
+                                                        .file_name()
+                                                        .and_then(|s| s.to_str())
+                                                        .unwrap_or("Qwen2.5-1.5B-Instruct-Q4_K_M.gguf")
+                                                        .to_string();
+                                                    self.config.ai_provider = AiProviderKind::LocalLlamaCpp;
+                                                    self.config.ai_model = fname;
+                                                    let _ = save_config(&self.config);
+                                                    self.status_line = format!(
+                                                        "Switched AI summaries to Local llama.cpp ({}).",
+                                                        spec.name
+                                                    );
+                                                }
+                                            }
+                                        } else {
+                                            let dl = egui::Button::new(
+                                                RichText::new("Download")
+                                                    .strong()
+                                                    .color(Color32::WHITE),
+                                            )
+                                            .fill(ACCENT_AMBER)
+                                            .corner_radius(CornerRadius::same(7));
+                                            if ui.add(dl).clicked() {
+                                                self.plugin_progress.insert(
+                                                    spec.id.to_string(),
+                                                    (0, None, "Starting download...".into()),
+                                                );
+                                                spawn_plugin_download(
+                                                    &self.rt,
+                                                    spec.clone(),
+                                                    self.plugin_dl_tx.clone(),
+                                                );
+                                            }
+                                        }
+                                    },
+                                );
+                            });
+
+                            if let Some((done, total, stage)) = progress {
+                                ui.add_space(6.0);
+                                let frac = total
+                                    .map(|t| (done as f32 / t.max(1) as f32).clamp(0.0, 1.0))
+                                    .unwrap_or(0.2);
+                                let lbl = match total {
+                                    Some(t) => format!(
+                                        "{} ({:.1} / {:.1} MB)",
+                                        stage,
+                                        done as f64 / 1_048_576.0,
+                                        t as f64 / 1_048_576.0
+                                    ),
+                                    None => format!(
+                                        "{} ({:.1} MB)",
+                                        stage,
+                                        done as f64 / 1_048_576.0
+                                    ),
+                                };
+                                ui.add(
+                                    egui::ProgressBar::new(frac)
+                                        .text(lbl)
+                                        .fill(ACCENT_MATCHA),
+                                );
+                            }
+                        });
+                    ui.add_space(6.0);
+                }
+                ui.add_space(8.0);
+            }
+        });
+    }
+
+    fn render_memory_view(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(
+                RichText::new("Cross-Meeting Memory Vault")
+                    .size(21.0)
+                    .strong(),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.label(
+                    RichText::new(format!(
+                        "{} saved memories · stored locally in memory.json",
+                        self.memory_vault.entries.len()
+                    ))
+                    .size(12.0)
+                    .color(INK_SECONDARY),
+                );
+            });
+        });
+        ui.label(
+            RichText::new("Waffle automatically retrieves relevant people, decisions, action items, and terminology in <1ms and feeds them into your Claude/Codex/Antigravity plan, BYOK API, or local model.")
+                .size(12.0)
+                .color(INK_SECONDARY),
+        );
+        ui.add_space(10.0);
+
+        // Add manual memory form
+        egui::Frame::NONE
+            .fill(BG_SUBTLE)
+            .stroke(Stroke::new(1.0_f32, BORDER_WARM))
+            .corner_radius(CornerRadius::same(10))
+            .inner_margin(Margin::same(10))
+            .show(ui, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    egui::ComboBox::from_id_salt("new_mem_kind")
+                        .selected_text(self.new_mem_kind.label())
+                        .width(120.0)
+                        .show_ui(ui, |ui| {
+                            for k in [
+                                MemoryKind::Person,
+                                MemoryKind::Decision,
+                                MemoryKind::ActionItem,
+                                MemoryKind::Fact,
+                            ] {
+                                ui.selectable_value(&mut self.new_mem_kind, k, k.label());
+                            }
+                        });
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_mem_subject)
+                            .hint_text("Subject / Owner (e.g. Alex Chen)")
+                            .desired_width(170.0),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.new_mem_content)
+                            .hint_text("Memory detail (e.g. Owns Windows release & Q3 roadmap)")
+                            .desired_width((ui.available_width() - 105.0).max(180.0)),
+                    );
+                    if ui.button("+ Add").clicked() && !self.new_mem_content.trim().is_empty() {
+                        let subj = if self.new_mem_subject.trim().is_empty() {
+                            self.new_mem_kind.label().to_string()
+                        } else {
+                            self.new_mem_subject.clone()
+                        };
+                        self.memory_vault.add_entry(
+                            self.new_mem_kind,
+                            subj,
+                            self.new_mem_content.clone(),
+                            None,
+                            Some("Manual entry".into()),
+                        );
+                        let _ = self.memory_vault.save();
+                        self.new_mem_subject.clear();
+                        self.new_mem_content.clear();
+                        self.status_line = "Saved new memory to memory.json.".into();
+                    }
+                });
+            });
+
+        ui.add_space(8.0);
+        ui.add(
+            egui::TextEdit::singleline(&mut self.memory_search)
+                .hint_text("Filter memories by person, decision, or keyword...")
+                .desired_width(ui.available_width()),
+        );
+        ui.add_space(8.0);
+
+        let q = self.memory_search.to_ascii_lowercase();
+        let mut delete_id: Option<String> = None;
+        let mut vault_changed = false;
+
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                if self.memory_vault.entries.is_empty() {
+                    ui.add_space(20.0);
+                    ui.vertical_centered(|ui| {
+                        ui.label(
+                            RichText::new("No memories stored yet.")
+                                .size(14.0)
+                                .strong()
+                                .color(INK_SECONDARY),
+                        );
+                        ui.label(
+                            RichText::new("Generate an AI Summary on any meeting (or add one above) to start building cross-meeting memory.")
+                                .size(12.0)
+                                .color(INK_MUTED),
+                        );
+                    });
+                    return;
+                }
+
+                for entry in &mut self.memory_vault.entries {
+                    if !q.is_empty()
+                        && !entry.subject.to_ascii_lowercase().contains(&q)
+                        && !entry.content.to_ascii_lowercase().contains(&q)
+                        && !entry.kind.label().to_ascii_lowercase().contains(&q)
+                    {
+                        continue;
+                    }
+
+                    let (bg, fg) = match entry.kind {
+                        MemoryKind::Person => (ACCENT_BLUEBERRY_LIGHT, ACCENT_BLUEBERRY),
+                        MemoryKind::Decision => (ACCENT_AMBER_LIGHT, ACCENT_AMBER),
+                        MemoryKind::ActionItem => (ACCENT_BERRY_LIGHT, ACCENT_BERRY),
+                        MemoryKind::Fact => (ACCENT_MATCHA_LIGHT, ACCENT_MATCHA),
+                    };
+
+                    egui::Frame::NONE
+                        .fill(BG_CARD)
+                        .stroke(Stroke::new(1.0_f32, BORDER_WARM))
+                        .corner_radius(CornerRadius::same(8))
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                if entry.kind == MemoryKind::ActionItem {
+                                    if ui.checkbox(&mut entry.completed, "").changed() {
+                                        vault_changed = true;
+                                    }
+                                }
+                                egui::Frame::NONE
+                                    .fill(bg)
+                                    .corner_radius(CornerRadius::same(6))
+                                    .inner_margin(Margin::symmetric(7, 2))
+                                    .show(ui, |ui| {
+                                        ui.label(
+                                            RichText::new(entry.kind.label())
+                                                .size(10.5)
+                                                .strong()
+                                                .color(fg),
+                                        );
+                                    });
+                                ui.strong(&entry.subject);
+                                ui.label(&entry.content);
+
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if ui.small_button("×").clicked() {
+                                            delete_id = Some(entry.id.clone());
+                                        }
+                                        if let Some(src) = &entry.source_meeting_title {
+                                            ui.label(
+                                                RichText::new(src).size(10.5).color(INK_MUTED),
+                                            );
+                                        }
+                                    },
+                                );
+                            });
+                        });
+                    ui.add_space(4.0);
+                }
+            });
+
+        if let Some(id) = delete_id {
+            self.memory_vault.entries.retain(|e| e.id != id);
+            vault_changed = true;
+        }
+        if vault_changed {
+            let _ = self.memory_vault.save();
+        }
     }
 
     fn render_raw_tab(&mut self, ui: &mut egui::Ui, idx: usize) {
@@ -2027,6 +2836,7 @@ impl TranscribeApp {
                                     ProviderKind::Groq,
                                     ProviderKind::Deepgram,
                                     ProviderKind::OpenAI,
+                                    ProviderKind::LocalWhisper,
                                     ProviderKind::CustomOpenAI,
                                     ProviderKind::DemoLocal,
                                 ] {
@@ -2182,7 +2992,229 @@ impl TranscribeApp {
 
             ui.add_space(12.0);
 
-            // 2. Background Tray & Meeting Auto-Detection
+            // 1B. Connected Plan Subscriptions & AI Intelligence Providers (T3 Code-Style)
+            egui::Frame::NONE
+                .fill(BG_CARD)
+                .stroke(Stroke::new(1.0_f32, BORDER_WARM))
+                .corner_radius(CornerRadius::same(10))
+                .inner_margin(Margin::same(16))
+                .show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new("2. AI Summaries, Connected Subscriptions & Memory (T3 Code-Style)")
+                                .size(15.0)
+                                .strong(),
+                        );
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button("Rescan Installed Plans").clicked() {
+                                self.connected_providers = probe_connected_providers(&self.config);
+                            }
+                        });
+                    });
+                    ui.label(
+                        RichText::new("Use your existing Claude, OpenAI Codex, or Google Antigravity subscription directly (zero extra API cost), or plug in a BYOK API key or local llama.cpp / Ollama model.")
+                            .size(11.5)
+                            .color(INK_SECONDARY),
+                    );
+                    ui.add_space(8.0);
+
+                    // Auto-detected Connected Plan & Local Runtime cards
+                    ui.horizontal_wrapped(|ui| {
+                        for status in self.connected_providers.clone() {
+                            let active = self.config.ai_provider == status.kind;
+                            egui::Frame::NONE
+                                .fill(if active { ACCENT_MATCHA_LIGHT } else { BG_SUBTLE })
+                                .stroke(Stroke::new(
+                                    1.0_f32,
+                                    if active { ACCENT_MATCHA } else { BORDER_WARM },
+                                ))
+                                .corner_radius(CornerRadius::same(8))
+                                .inner_margin(Margin::symmetric(10, 6))
+                                .show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        let dot = if status.detected { ACCENT_MATCHA } else { INK_MUTED };
+                                        ui.label(RichText::new("●").size(10.0).color(dot));
+                                        ui.vertical(|ui| {
+                                            ui.label(
+                                                RichText::new(status.kind.label())
+                                                    .size(11.5)
+                                                    .strong()
+                                                    .color(INK_PRIMARY),
+                                            );
+                                            ui.label(
+                                                RichText::new(&status.detail)
+                                                    .size(10.5)
+                                                    .color(INK_SECONDARY),
+                                            );
+                                        });
+                                        if ui
+                                            .small_button(if active { "Active" } else { "Use" })
+                                            .clicked()
+                                        {
+                                            self.config.ai_provider = status.kind;
+                                            self.config.ai_model =
+                                                status.kind.default_model().to_string();
+                                            changed = true;
+                                        }
+                                    });
+                                });
+                        }
+                    });
+
+                    ui.add_space(10.0);
+                    egui::Grid::new("ai_provider_grid")
+                        .num_columns(2)
+                        .spacing([12.0, 8.0])
+                        .show(ui, |ui| {
+                            ui.label("Active AI Engine:");
+                            let prev_ai = self.config.ai_provider;
+                            egui::ComboBox::from_id_salt("settings_ai_provider")
+                                .selected_text(format!(
+                                    "[{}] {}",
+                                    self.config.ai_provider.category(),
+                                    self.config.ai_provider.label()
+                                ))
+                                .width(360.0)
+                                .show_ui(ui, |ui| {
+                                    for &p in AiProviderKind::all() {
+                                        ui.selectable_value(
+                                            &mut self.config.ai_provider,
+                                            p,
+                                            format!("[{}] {}", p.category(), p.label()),
+                                        );
+                                    }
+                                });
+                            if self.config.ai_provider != prev_ai {
+                                self.config.ai_model =
+                                    self.config.ai_provider.default_model().to_string();
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("AI Model (optional for plans):");
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.config.ai_model)
+                                        .hint_text("e.g. sonnet, gpt-4o-mini, llama-3.3-70b-versatile, Qwen2.5-1.5B-Instruct-Q4_K_M.gguf")
+                                        .desired_width(360.0),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            let masked = !self.show_api_keys;
+                            ui.label("Anthropic API Key (BYOK):");
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.config.anthropic_api_key)
+                                        .password(masked)
+                                        .hint_text("sk-ant-... (optional if using Claude Plan)")
+                                        .desired_width(360.0),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("Google Gemini API Key (BYOK):");
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.config.gemini_api_key)
+                                        .password(masked)
+                                        .hint_text("AIza... (optional if using Antigravity Plan)")
+                                        .desired_width(360.0),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("Custom LLM Endpoint URL:");
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.config.custom_llm_url)
+                                        .desired_width(360.0),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("Custom LLM API Key:");
+                            if ui
+                                .add(
+                                    egui::TextEdit::singleline(&mut self.config.custom_llm_api_key)
+                                        .password(masked)
+                                        .desired_width(360.0),
+                                )
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                            ui.end_row();
+
+                            ui.label("Ollama / LM Studio URLs:");
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut self.config.ollama_url)
+                                            .desired_width(175.0),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                }
+                                if ui
+                                    .add(
+                                        egui::TextEdit::singleline(&mut self.config.lm_studio_url)
+                                            .desired_width(175.0),
+                                    )
+                                    .changed()
+                                {
+                                    changed = true;
+                                }
+                            });
+                            ui.end_row();
+                        });
+
+                    ui.add_space(8.0);
+                    if ui
+                        .checkbox(
+                            &mut self.config.use_memory_in_ai,
+                            "Inject relevant Cross-Meeting Memory Vault context into every AI summary & Q&A",
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .checkbox(
+                            &mut self.config.auto_extract_memory_on_summary,
+                            "Auto-extract new People, Decisions & Action Items into Memory Vault on summary",
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                    if ui
+                        .checkbox(
+                            &mut self.config.share_meetings_dir_with_plan_cli,
+                            "Share meetings/ folder with Connected Plan CLI (--add-dir) for deeper workspace memory",
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                    }
+                });
+
+            ui.add_space(12.0);
+
+            // 3. Background Tray & Meeting Auto-Detection
             egui::Frame::NONE
                 .fill(BG_CARD)
                 .stroke(Stroke::new(1.0_f32, BORDER_WARM))
@@ -2519,13 +3551,19 @@ impl TranscribeApp {
                         ui,
                         "Native Rust RAM",
                         &format!("{:.0} MB", r.process_rss_mb),
-                        "vs 150-400 MB Electron/Web",
+                        "vs 400MB-4GB Yogurt/Electron",
+                    );
+                    kpi_card(
+                        ui,
+                        "Memory BM25 (500)",
+                        &format!("{:.2} ms", r.memory_bm25_500_query_ms),
+                        "Pure-Rust local recall",
                     );
                 });
 
                 ui.add_space(16.0);
                 ui.label(
-                    RichText::new("Side-by-Side Comparison (30 hrs/month)")
+                    RichText::new("Head-to-Head: Waffle vs. Yogurt vs. Commercial Apps (30 hrs/month)")
                         .size(15.0)
                         .strong(),
                 );
@@ -2543,56 +3581,63 @@ impl TranscribeApp {
                             .striped(true)
                             .show(ui, |ui| {
                                 ui.strong("App / Engine");
-                                ui.strong("Bot-Free");
+                                ui.strong("AI & STT Flexibility");
                                 ui.strong("RAM Footprint");
                                 ui.strong("Cost / Hour");
                                 ui.strong("30 hrs / Month");
                                 ui.end_row();
 
-                                ui.strong("Waffle + Groq Turbo (BYOK)");
-                                ui.label("Yes (WASAPI)");
+                                ui.strong("Waffle (Groq + Plan/Local)");
+                                ui.label("BYOK + Local Plugins + Plans");
                                 ui.label(format!("~{:.0} MB", r.process_rss_mb));
                                 ui.strong(format!("${:.4}/hr", r.groq_optimized_usd_hr));
-                                ui.strong(format!("${:.2}/mo", r.groq_optimized_usd_hr * 30.0));
+                                ui.strong(format!("$0 - ${:.2}/mo", r.groq_optimized_usd_hr * 30.0));
                                 ui.end_row();
 
-                                ui.strong("Waffle + OpenAI Mini (BYOK)");
-                                ui.label("Yes (WASAPI)");
+                                ui.strong("Waffle (Local whisper.cpp)");
+                                ui.label("100% Offline Plugin + Plans");
+                                ui.label(format!("~{:.0} MB + model", r.process_rss_mb));
+                                ui.strong("$0.0000/hr");
+                                ui.strong("$0.00/mo");
+                                ui.end_row();
+
+                                ui.strong("Waffle + OpenAI Mini");
+                                ui.label("BYOK FLAC + Connected Plans");
                                 ui.label(format!("~{:.0} MB", r.process_rss_mb));
                                 ui.label(format!("${:.4}/hr", r.openai_mini_optimized_usd_hr));
                                 ui.label(format!("${:.2}/mo", r.openai_mini_optimized_usd_hr * 30.0));
                                 ui.end_row();
 
                                 ui.strong("Waffle + Deepgram Nova-3");
-                                ui.label("Yes (WASAPI)");
+                                ui.label("Live WS μ-law + Plans");
                                 ui.label(format!("~{:.0} MB", r.process_rss_mb));
                                 ui.label(format!("${:.4}/hr", r.deepgram_optimized_usd_hr));
                                 ui.label(format!("${:.2}/mo", r.deepgram_optimized_usd_hr * 30.0));
                                 ui.end_row();
 
-                                ui.label("Unoptimized Dual-Stream Groq");
-                                ui.label("Yes");
-                                ui.label("Varies");
-                                ui.label(format!("${:.4}/hr", r.groq_naive_usd_hr));
-                                ui.label(format!("${:.2}/mo", r.groq_naive_usd_hr * 30.0));
+                                ui.label("FrigadeHQ / Yogurt (MIT)");
+                                ui.label("Local whisper/llama ONLY");
+                                ui.label("~400 MB - 4+ GB");
+                                ui.label("$0.00/hr (heavy CPU)");
+                                ui.label("$0.00/mo");
                                 ui.end_row();
 
                                 ui.label("Granola Business");
-                                ui.label("Yes");
+                                ui.label("Managed Cloud Only");
                                 ui.label("~150-350 MB");
                                 ui.label("~$0.47/hr");
                                 ui.label("$14.00/mo");
                                 ui.end_row();
 
                                 ui.label("Otter.ai Pro (20h cap)");
-                                ui.label("No (Bot)");
+                                ui.label("Cloud + Call Bot");
                                 ui.label("~200-400 MB");
                                 ui.label("~$0.85/hr");
                                 ui.label("$16.99/mo");
                                 ui.end_row();
 
                                 ui.label("Fireflies.ai Pro");
-                                ui.label("No (Bot)");
+                                ui.label("Cloud + Call Bot");
                                 ui.label("~150-250 MB");
                                 ui.label("~$0.60/hr");
                                 ui.label("$18.00/mo");

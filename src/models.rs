@@ -7,6 +7,7 @@ pub enum ProviderKind {
     Groq,
     Deepgram,
     OpenAI,
+    LocalWhisper,
     CustomOpenAI,
     DemoLocal,
 }
@@ -17,6 +18,7 @@ impl ProviderKind {
             ProviderKind::Groq => "Groq (Whisper Large v3 Turbo)",
             ProviderKind::Deepgram => "Deepgram (Nova-3 Live WebSocket)",
             ProviderKind::OpenAI => "OpenAI (GPT-4o Mini Transcribe)",
+            ProviderKind::LocalWhisper => "Local Whisper Plugin (whisper.cpp · 100% Offline)",
             ProviderKind::CustomOpenAI => "Custom OpenAI-Compatible Endpoint",
             ProviderKind::DemoLocal => "Demo / Dry-Run (No API Key)",
         }
@@ -27,6 +29,7 @@ impl ProviderKind {
             ProviderKind::Groq => "Groq",
             ProviderKind::Deepgram => "Deepgram",
             ProviderKind::OpenAI => "OpenAI",
+            ProviderKind::LocalWhisper => "Local Whisper",
             ProviderKind::CustomOpenAI => "Custom",
             ProviderKind::DemoLocal => "Demo",
         }
@@ -56,6 +59,7 @@ impl ProviderKind {
                     0.006 // whisper-1 / gpt-4o-transcribe
                 }
             }
+            ProviderKind::LocalWhisper => 0.0,
             ProviderKind::CustomOpenAI => 0.0,
             ProviderKind::DemoLocal => 0.0,
         }
@@ -66,6 +70,7 @@ impl ProviderKind {
             ProviderKind::Groq => "whisper-large-v3-turbo",
             ProviderKind::Deepgram => "nova-3",
             ProviderKind::OpenAI => "gpt-4o-mini-transcribe",
+            ProviderKind::LocalWhisper => "ggml-base.en.bin",
             ProviderKind::CustomOpenAI => "whisper-1",
             ProviderKind::DemoLocal => "vad-demo",
         }
@@ -76,9 +81,149 @@ impl ProviderKind {
             ProviderKind::Groq => &["whisper-large-v3-turbo", "whisper-large-v3"],
             ProviderKind::Deepgram => &["nova-3", "nova-2"],
             ProviderKind::OpenAI => &["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
+            ProviderKind::LocalWhisper => &[
+                "ggml-tiny.en.bin",
+                "ggml-base.en.bin",
+                "ggml-small.en.bin",
+                "ggml-large-v3-turbo-q5_0.bin",
+            ],
             ProviderKind::CustomOpenAI => &["whisper-1"],
             ProviderKind::DemoLocal => &["vad-demo"],
         }
+    }
+}
+
+/// Unified AI intelligence provider for Summaries, Q&A, Action Items & Memory Extraction.
+/// Supports Connected Subscriptions (T3 Code-style), BYOK Cloud APIs, and 100% Local Models!
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AiProviderKind {
+    // Connected Plan Subscriptions (zero API key needed — uses your logged-in CLI plan!)
+    ClaudeSubscription,
+    CodexSubscription,
+    AntigravitySubscription,
+    GeminiCliSubscription,
+    // Bring Your Own Key (BYOK) Cloud LLM APIs
+    OpenAiApi,
+    AnthropicApi,
+    GroqLlmApi,
+    GeminiApi,
+    CustomOpenAiLlm,
+    // 100% Local AI Models
+    LocalLlamaCpp,
+    OllamaLocal,
+    LmStudioLocal,
+}
+
+impl Default for AiProviderKind {
+    fn default() -> Self {
+        AiProviderKind::ClaudeSubscription
+    }
+}
+
+impl AiProviderKind {
+    pub fn label(&self) -> &'static str {
+        match self {
+            AiProviderKind::ClaudeSubscription => "Claude Subscription (claude CLI · Plan)",
+            AiProviderKind::CodexSubscription => "OpenAI Codex Subscription (codex CLI · Plan)",
+            AiProviderKind::AntigravitySubscription => "Google Antigravity Plan (agy CLI · Plan)",
+            AiProviderKind::GeminiCliSubscription => "Google Gemini CLI (gemini · Plan)",
+            AiProviderKind::OpenAiApi => "OpenAI API (BYOK)",
+            AiProviderKind::AnthropicApi => "Anthropic API (BYOK)",
+            AiProviderKind::GroqLlmApi => "Groq LLM API (BYOK · Fast & Cheap)",
+            AiProviderKind::GeminiApi => "Google Gemini API (BYOK)",
+            AiProviderKind::CustomOpenAiLlm => "Custom OpenAI-Compatible LLM",
+            AiProviderKind::LocalLlamaCpp => "Local llama.cpp Plugin (100% Offline)",
+            AiProviderKind::OllamaLocal => "Ollama Local Server (127.0.0.1:11434)",
+            AiProviderKind::LmStudioLocal => "LM Studio Local Server (127.0.0.1:1234)",
+        }
+    }
+
+    pub fn category(&self) -> &'static str {
+        match self {
+            AiProviderKind::ClaudeSubscription
+            | AiProviderKind::CodexSubscription
+            | AiProviderKind::AntigravitySubscription
+            | AiProviderKind::GeminiCliSubscription => "Connected Plan",
+            AiProviderKind::OpenAiApi
+            | AiProviderKind::AnthropicApi
+            | AiProviderKind::GroqLlmApi
+            | AiProviderKind::GeminiApi
+            | AiProviderKind::CustomOpenAiLlm => "BYOK API",
+            AiProviderKind::LocalLlamaCpp
+            | AiProviderKind::OllamaLocal
+            | AiProviderKind::LmStudioLocal => "Local Model",
+        }
+    }
+
+    pub fn default_model(&self) -> &'static str {
+        match self {
+            AiProviderKind::ClaudeSubscription => "sonnet",
+            AiProviderKind::CodexSubscription => "",
+            AiProviderKind::AntigravitySubscription => "",
+            AiProviderKind::GeminiCliSubscription => "",
+            AiProviderKind::OpenAiApi => "gpt-4o-mini",
+            AiProviderKind::AnthropicApi => "claude-sonnet-4-6",
+            AiProviderKind::GroqLlmApi => "llama-3.3-70b-versatile",
+            AiProviderKind::GeminiApi => "gemini-2.5-flash",
+            AiProviderKind::CustomOpenAiLlm => "gpt-4o-mini",
+            AiProviderKind::LocalLlamaCpp => "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
+            AiProviderKind::OllamaLocal => "llama3.2",
+            AiProviderKind::LmStudioLocal => "local-model",
+        }
+    }
+
+    pub fn all() -> &'static [AiProviderKind] {
+        &[
+            AiProviderKind::ClaudeSubscription,
+            AiProviderKind::CodexSubscription,
+            AiProviderKind::AntigravitySubscription,
+            AiProviderKind::GeminiCliSubscription,
+            AiProviderKind::GroqLlmApi,
+            AiProviderKind::OpenAiApi,
+            AiProviderKind::AnthropicApi,
+            AiProviderKind::GeminiApi,
+            AiProviderKind::CustomOpenAiLlm,
+            AiProviderKind::LocalLlamaCpp,
+            AiProviderKind::OllamaLocal,
+            AiProviderKind::LmStudioLocal,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SummaryTemplate {
+    ExecutiveBrief,
+    ActionItemsAndOwners,
+    EngineeringDecisions,
+    CustomerDiscovery,
+    CleanNotesEnhance,
+}
+
+impl Default for SummaryTemplate {
+    fn default() -> Self {
+        SummaryTemplate::CleanNotesEnhance
+    }
+}
+
+impl SummaryTemplate {
+    pub fn label(&self) -> &'static str {
+        match self {
+            SummaryTemplate::CleanNotesEnhance => "Granola-Style Enhanced Notes",
+            SummaryTemplate::ExecutiveBrief => "Executive Brief & Key Takeaways",
+            SummaryTemplate::ActionItemsAndOwners => "Action Items, Owners & Deadlines",
+            SummaryTemplate::EngineeringDecisions => "Engineering Specs & Architecture Decisions",
+            SummaryTemplate::CustomerDiscovery => "Sales / Customer Discovery Insights",
+        }
+    }
+
+    pub fn all() -> &'static [SummaryTemplate] {
+        &[
+            SummaryTemplate::CleanNotesEnhance,
+            SummaryTemplate::ExecutiveBrief,
+            SummaryTemplate::ActionItemsAndOwners,
+            SummaryTemplate::EngineeringDecisions,
+            SummaryTemplate::CustomerDiscovery,
+        ]
     }
 }
 
@@ -149,6 +294,32 @@ pub struct AppConfig {
     pub start_in_mini_popup: bool,
     #[serde(default)]
     pub ics_calendar_url: String,
+
+    // AI Summary, Q&A & Connected Plan Subscription settings (T3 Code-style)
+    #[serde(default)]
+    pub ai_provider: AiProviderKind,
+    #[serde(default)]
+    pub ai_model: String,
+    #[serde(default)]
+    pub anthropic_api_key: String,
+    #[serde(default)]
+    pub gemini_api_key: String,
+    #[serde(default)]
+    pub custom_llm_url: String,
+    #[serde(default)]
+    pub custom_llm_api_key: String,
+    #[serde(default)]
+    pub ollama_url: String,
+    #[serde(default)]
+    pub lm_studio_url: String,
+    #[serde(default = "default_true")]
+    pub use_memory_in_ai: bool,
+    #[serde(default = "default_true")]
+    pub auto_extract_memory_on_summary: bool,
+    #[serde(default = "default_true")]
+    pub share_meetings_dir_with_plan_cli: bool,
+    #[serde(default)]
+    pub default_summary_template: SummaryTemplate,
 }
 
 fn default_true() -> bool {
@@ -184,6 +355,18 @@ impl Default for AppConfig {
             minimize_to_tray_on_close: true,
             start_in_mini_popup: false,
             ics_calendar_url: String::new(),
+            ai_provider: AiProviderKind::ClaudeSubscription,
+            ai_model: AiProviderKind::ClaudeSubscription.default_model().to_string(),
+            anthropic_api_key: String::new(),
+            gemini_api_key: String::new(),
+            custom_llm_url: "https://openrouter.ai/api/v1/chat/completions".to_string(),
+            custom_llm_api_key: String::new(),
+            ollama_url: "http://127.0.0.1:11434".to_string(),
+            lm_studio_url: "http://127.0.0.1:1234".to_string(),
+            use_memory_in_ai: true,
+            auto_extract_memory_on_summary: true,
+            share_meetings_dir_with_plan_cli: true,
+            default_summary_template: SummaryTemplate::CleanNotesEnhance,
         }
     }
 }
@@ -212,8 +395,52 @@ impl AppConfig {
                     std::env::var("OPENAI_API_KEY").unwrap_or_default()
                 }
             }
+            ProviderKind::LocalWhisper => String::new(),
             ProviderKind::CustomOpenAI => self.custom_api_key.trim().to_string(),
             ProviderKind::DemoLocal => String::new(),
+        }
+    }
+
+    pub fn active_ai_api_key(&self) -> String {
+        match self.ai_provider {
+            AiProviderKind::OpenAiApi => {
+                if !self.openai_api_key.trim().is_empty() {
+                    self.openai_api_key.trim().to_string()
+                } else {
+                    std::env::var("OPENAI_API_KEY").unwrap_or_default()
+                }
+            }
+            AiProviderKind::AnthropicApi => {
+                if !self.anthropic_api_key.trim().is_empty() {
+                    self.anthropic_api_key.trim().to_string()
+                } else {
+                    std::env::var("ANTHROPIC_API_KEY").unwrap_or_default()
+                }
+            }
+            AiProviderKind::GroqLlmApi => {
+                if !self.groq_api_key.trim().is_empty() {
+                    self.groq_api_key.trim().to_string()
+                } else {
+                    std::env::var("GROQ_API_KEY").unwrap_or_default()
+                }
+            }
+            AiProviderKind::GeminiApi => {
+                if !self.gemini_api_key.trim().is_empty() {
+                    self.gemini_api_key.trim().to_string()
+                } else {
+                    std::env::var("GEMINI_API_KEY").unwrap_or_default()
+                }
+            }
+            AiProviderKind::CustomOpenAiLlm => self.custom_llm_api_key.trim().to_string(),
+            _ => String::new(),
+        }
+    }
+
+    pub fn active_ai_model(&self) -> String {
+        if !self.ai_model.trim().is_empty() {
+            self.ai_model.trim().to_string()
+        } else {
+            self.ai_provider.default_model().to_string()
         }
     }
 
@@ -310,6 +537,10 @@ pub struct Meeting {
     pub provider_used: String,
     pub model_used: String,
     pub notes_markdown: String,
+    #[serde(default)]
+    pub ai_summary: String,
+    #[serde(default)]
+    pub ai_summary_provider: String,
     pub speakers: BTreeMap<String, String>, // speaker_id -> display name
     pub segments: Vec<TranscriptSegment>,
     pub stats: EfficiencyStats,
@@ -339,6 +570,8 @@ impl Meeting {
             provider_used: provider.to_string(),
             model_used: model.to_string(),
             notes_markdown: String::new(),
+            ai_summary: String::new(),
+            ai_summary_provider: String::new(),
             speakers,
             segments: Vec::new(),
             stats: EfficiencyStats::default(),

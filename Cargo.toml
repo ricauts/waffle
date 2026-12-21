@@ -1,6 +1,6 @@
 [package]
 name = "waffle"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "Waffle — Open-source, pure-Rust Windows meeting recorder, BYOK real-time transcriber & Teams-style transcript calendar"
 
@@ -13,9 +13,10 @@ tray-icon = "0.19"
 # Native Windows audio capture (mic + WASAPI loopback)
 cpal = "0.15"
 
-# Pure-Rust audio compression & containers
+# Pure-Rust audio compression, containers & plugin archive extraction
 flacenc = "0.5"
 hound = "3.5"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 
 # Async runtime & BYOK cloud transcription (WebSocket + HTTP, rustls = zero OpenSSL)
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

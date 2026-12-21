@@ -47,6 +47,7 @@ pub fn spawn_live_transcriber(
         let api_key = config.active_api_key();
         let effective_provider = if config.provider != ProviderKind::DemoLocal
             && config.provider != ProviderKind::CustomOpenAI
+            && config.provider != ProviderKind::LocalWhisper
             && api_key.is_empty()
         {
             let _ = ui_tx.send(PipelineEvent::StatusMessage(format!(
@@ -270,6 +271,7 @@ pub fn spawn_wav_file_import(
         let api_key = config.active_api_key();
         let effective_provider = if config.provider != ProviderKind::DemoLocal
             && config.provider != ProviderKind::CustomOpenAI
+            && config.provider != ProviderKind::LocalWhisper
             && api_key.is_empty()
         {
             ProviderKind::DemoLocal
@@ -445,6 +447,21 @@ async fn process_http_chunk(
             )
             .await
         }
+        ProviderKind::LocalWhisper => match encode_wav_16k_mono(&chunk.samples_i16) {
+            Ok(wav_bytes) => {
+                let model_name = model.to_string();
+                let lang = config.language.clone();
+                match tokio::task::spawn_blocking(move || {
+                    transcribe_with_local_whisper(&wav_bytes, &model_name, &lang)
+                })
+                .await
+                {
+                    Ok(res) => res,
+                    Err(e) => Err(anyhow!("local whisper join error: {}", e)),
+                }
+            }
+            Err(e) => Err(e),
+        },
         ProviderKind::Deepgram => {
             post_deepgram_prerecorded(&client, api_key, model, &config.language, audio_bytes, mime)
                 .await
@@ -821,6 +838,63 @@ fn spawn_deepgram_ws_channel(
 
 fn clean_transcript_text(raw: &str) -> String {
     raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Transcribe a VAD-gated 16kHz WAV speech chunk 100% locally via the downloaded `whisper.cpp` plugin.
+fn transcribe_with_local_whisper(wav_bytes: &[u8], model_filename: &str, language: &str) -> Result<String> {
+    let exe = crate::plugins::find_whisper_cli_exe().ok_or_else(|| {
+        anyhow!("whisper.cpp plugin not installed — download it in the Plugins tab first")
+    })?;
+    let model_path = crate::plugins::local_model_path(model_filename);
+    if !model_path.exists() {
+        return Err(anyhow!(
+            "Whisper model '{}' not installed — download it in the Plugins tab first",
+            model_filename
+        ));
+    }
+
+    let tmp_wav = std::env::temp_dir().join(format!(
+        "waffle_chunk_{}.wav",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::write(&tmp_wav, wav_bytes)?;
+
+    let threads = (std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4)
+        / 2)
+    .clamp(2, 12);
+
+    let mut cmd = std::process::Command::new(&exe);
+    cmd.arg("-m")
+        .arg(&model_path)
+        .arg("-f")
+        .arg(&tmp_wav)
+        .arg("-t")
+        .arg(threads.to_string())
+        .arg("-nt")
+        .arg("-np");
+
+    if !language.trim().is_empty() {
+        cmd.arg("-l").arg(language.trim());
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let output = cmd.output();
+    let _ = std::fs::remove_file(&tmp_wav);
+
+    let output = output.map_err(|e| anyhow!("Failed to run whisper-cli: {}", e))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(anyhow!("whisper-cli failed: {}", stderr.trim()));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
 /// Filter common Whisper silence-hallucination artifacts so the meeting document stays spotless.
