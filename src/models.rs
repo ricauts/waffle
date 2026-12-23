@@ -18,7 +18,7 @@ impl ProviderKind {
             ProviderKind::Groq => "Groq (Whisper Large v3 Turbo)",
             ProviderKind::Deepgram => "Deepgram (Nova-3 Live WebSocket)",
             ProviderKind::OpenAI => "OpenAI (GPT-4o Mini Transcribe)",
-            ProviderKind::LocalWhisper => "Local Whisper Plugin (whisper.cpp · 100% Offline)",
+            ProviderKind::LocalWhisper => "On this computer (offline)",
             ProviderKind::CustomOpenAI => "Custom OpenAI-Compatible Endpoint",
             ProviderKind::DemoLocal => "Demo / Dry-Run (No API Key)",
         }
@@ -29,7 +29,7 @@ impl ProviderKind {
             ProviderKind::Groq => "Groq",
             ProviderKind::Deepgram => "Deepgram",
             ProviderKind::OpenAI => "OpenAI",
-            ProviderKind::LocalWhisper => "Local Whisper",
+            ProviderKind::LocalWhisper => "This computer",
             ProviderKind::CustomOpenAI => "Custom",
             ProviderKind::DemoLocal => "Demo",
         }
@@ -70,7 +70,7 @@ impl ProviderKind {
             ProviderKind::Groq => "whisper-large-v3-turbo",
             ProviderKind::Deepgram => "nova-3",
             ProviderKind::OpenAI => "gpt-4o-mini-transcribe",
-            ProviderKind::LocalWhisper => "ggml-base.en.bin",
+            ProviderKind::LocalWhisper => "cohere-transcribe-2.0-nano-Q8_0.gguf",
             ProviderKind::CustomOpenAI => "whisper-1",
             ProviderKind::DemoLocal => "vad-demo",
         }
@@ -81,15 +81,24 @@ impl ProviderKind {
             ProviderKind::Groq => &["whisper-large-v3-turbo", "whisper-large-v3"],
             ProviderKind::Deepgram => &["nova-3", "nova-2"],
             ProviderKind::OpenAI => &["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"],
-            ProviderKind::LocalWhisper => &[
-                "ggml-tiny.en.bin",
-                "ggml-base.en.bin",
-                "ggml-small.en.bin",
-                "ggml-large-v3-turbo-q5_0.bin",
-            ],
+            ProviderKind::LocalWhisper => &[], // shown as a list with sizes and speeds instead
             ProviderKind::CustomOpenAI => &["whisper-1"],
             ProviderKind::DemoLocal => &["vad-demo"],
         }
+    }
+}
+
+/// Returns true if the selected speech-to-text model only supports English (cannot transcribe
+/// Spanish or auto-detect other languages accurately).
+pub fn is_english_only_stt_model(provider: ProviderKind, model: &str) -> bool {
+    let m = model.trim().to_ascii_lowercase();
+    match provider {
+        ProviderKind::LocalWhisper => m.contains(".en.") || m.contains(".en-") || m.ends_with(".en"),
+        ProviderKind::Groq | ProviderKind::OpenAI | ProviderKind::CustomOpenAI => {
+            m.ends_with("-en") || m.contains(".en")
+        }
+        ProviderKind::Deepgram => m.ends_with("-en") || m.contains("english"),
+        ProviderKind::DemoLocal => false,
     }
 }
 
@@ -134,7 +143,7 @@ impl AiProviderKind {
             AiProviderKind::GroqLlmApi => "Groq LLM API (BYOK · Fast & Cheap)",
             AiProviderKind::GeminiApi => "Google Gemini API (BYOK)",
             AiProviderKind::CustomOpenAiLlm => "Custom OpenAI-Compatible LLM",
-            AiProviderKind::LocalLlamaCpp => "Local llama.cpp Plugin (100% Offline)",
+            AiProviderKind::LocalLlamaCpp => "llama.cpp (offline)",
             AiProviderKind::OllamaLocal => "Ollama Local Server (127.0.0.1:11434)",
             AiProviderKind::LmStudioLocal => "LM Studio Local Server (127.0.0.1:1234)",
         }
@@ -159,21 +168,27 @@ impl AiProviderKind {
         }
     }
 
+    /// Models on this computer, which read slowly and remember less.
+    pub fn runs_here(&self) -> bool {
+        matches!(self, AiProviderKind::LocalLlamaCpp | AiProviderKind::OllamaLocal | AiProviderKind::LmStudioLocal)
+    }
+
+    /// A line of models, not a version: `ai::catalog` finds the newest one.
     pub fn default_model(&self) -> &'static str {
         match self {
             AiProviderKind::ClaudeSubscription => "sonnet",
             AiProviderKind::CodexSubscription => "",
             AiProviderKind::AntigravitySubscription => "",
             AiProviderKind::GeminiCliSubscription => "",
-            AiProviderKind::OpenRouterApi => "anthropic/claude-sonnet-4.6",
-            AiProviderKind::OpenAiApi => "gpt-4o-mini",
-            AiProviderKind::AnthropicApi => "claude-sonnet-4-6",
-            AiProviderKind::GroqLlmApi => "llama-3.3-70b-versatile",
-            AiProviderKind::GeminiApi => "gemini-2.5-flash",
-            AiProviderKind::CustomOpenAiLlm => "gpt-4o-mini",
-            AiProviderKind::LocalLlamaCpp => "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-            AiProviderKind::OllamaLocal => "llama3.2",
-            AiProviderKind::LmStudioLocal => "local-model",
+            AiProviderKind::OpenRouterApi => "~anthropic/claude-sonnet-latest",
+            AiProviderKind::OpenAiApi => "gpt-sol-latest",
+            AiProviderKind::AnthropicApi => "claude-sonnet-latest",
+            AiProviderKind::GroqLlmApi => "gpt-oss-latest",
+            AiProviderKind::GeminiApi => "gemini-neon-latest",
+            AiProviderKind::CustomOpenAiLlm => "",
+            AiProviderKind::LocalLlamaCpp => "gemma-4-E2B-it-Q4_0.gguf",
+            AiProviderKind::OllamaLocal => "",
+            AiProviderKind::LmStudioLocal => "",
         }
     }
 
@@ -214,7 +229,7 @@ impl Default for SummaryTemplate {
 impl SummaryTemplate {
     pub fn label(&self) -> &'static str {
         match self {
-            SummaryTemplate::CleanNotesEnhance => "Granola-Style Enhanced Notes",
+            SummaryTemplate::CleanNotesEnhance => "Enhanced Notes",
             SummaryTemplate::ExecutiveBrief => "Executive Brief & Key Takeaways",
             SummaryTemplate::ActionItemsAndOwners => "Action Items, Owners & Deadlines",
             SummaryTemplate::EngineeringDecisions => "Engineering Specs & Architecture Decisions",
@@ -266,6 +281,10 @@ impl AudioChannel {
     }
 }
 
+fn default_ai_language() -> String {
+    "auto".into()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub provider: ProviderKind,
@@ -284,6 +303,8 @@ pub struct AppConfig {
     pub diarize_system_speakers: bool,
     pub diarize_mic_speakers: bool,
     pub save_local_audio: bool,
+    #[serde(default = "default_wav_retention_days")]
+    pub wav_retention_days: u32, // 0 = keep forever, default 7 days
     pub vad_aggressiveness: f32, // 0.5 (sensitive) .. 2.5 (strict), default 1.0
     pub max_chunk_secs: f32,     // default 10.0s for low-latency realtime HTTP chunks
     pub echo_suppression: bool,
@@ -326,6 +347,11 @@ pub struct AppConfig {
     #[serde(default = "default_true")]
     pub auto_extract_memory_on_summary: bool,
     #[serde(default = "default_true")]
+    pub auto_name_meetings: bool,
+    /// Language of AI titles and summaries: "auto" follows the transcript, otherwise a code such as "es".
+    #[serde(default = "default_ai_language")]
+    pub ai_language: String,
+    #[serde(default = "default_true")]
     pub share_meetings_dir_with_plan_cli: bool,
     #[serde(default)]
     pub default_summary_template: SummaryTemplate,
@@ -335,10 +361,32 @@ pub struct AppConfig {
     pub theme_palette: String,
     #[serde(default)]
     pub onboarding_completed: bool,
+    /// Language of the app itself, such as "es"; empty follows Windows.
+    #[serde(default)]
+    pub ui_language: String,
+    /// Languages the person speaks in meetings, main one first. Used to recommend a speech model.
+    #[serde(default)]
+    pub spoken_languages: Vec<String>,
+    /// Tell apart several people at one microphone, once the voice model is installed.
+    #[serde(default = "default_true")]
+    pub separate_voices: bool,
+    /// Say who is speaking within a second instead of half a minute, at a much higher cost.
+    #[serde(default)]
+    pub quick_voices: bool,
+    /// Suggest who is speaking from the voices of people the person asked Waffle to remember.
+    #[serde(default)]
+    pub voice_memory: bool,
+    /// Run the speech model on the graphics chip instead of the processor.
+    #[serde(default)]
+    pub speech_on_gpu: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_wav_retention_days() -> u32 {
+    7
 }
 
 fn default_theme_palette() -> String {
@@ -348,9 +396,10 @@ fn default_theme_palette() -> String {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
-            provider: ProviderKind::Groq,
-            model: ProviderKind::Groq.default_model().to_string(),
-            language: "en".to_string(),
+            // A cloud provider without a key only produces demo text.
+            provider: ProviderKind::LocalWhisper,
+            model: ProviderKind::LocalWhisper.default_model().to_string(),
+            language: "auto".to_string(),
             groq_api_key: String::new(),
             deepgram_api_key: String::new(),
             openai_api_key: String::new(),
@@ -364,6 +413,7 @@ impl Default for AppConfig {
             diarize_system_speakers: true,
             diarize_mic_speakers: false,
             save_local_audio: true,
+            wav_retention_days: default_wav_retention_days(),
             vad_aggressiveness: 1.0,
             max_chunk_secs: 8.0,
             echo_suppression: true,
@@ -385,11 +435,19 @@ impl Default for AppConfig {
             lm_studio_url: "http://127.0.0.1:1234".to_string(),
             use_memory_in_ai: true,
             auto_extract_memory_on_summary: true,
+            auto_name_meetings: false, // switched on when the user picks an AI in setup
+            ai_language: default_ai_language(),
             share_meetings_dir_with_plan_cli: true,
             default_summary_template: SummaryTemplate::CleanNotesEnhance,
             dark_mode: true,
             theme_palette: default_theme_palette(),
             onboarding_completed: false,
+            ui_language: String::new(),
+            spoken_languages: Vec::new(),
+            separate_voices: true,
+            quick_voices: false,
+            voice_memory: false,
+            speech_on_gpu: false,
         }
     }
 }
@@ -563,7 +621,11 @@ pub struct Meeting {
     pub schema_version: u32,
     pub id: String,
     pub title: String,
+    /// When recording started (for a blank note: when it was created).
     pub created_at: DateTime<Local>,
+    /// When recording stopped. `None` while recording, and in files saved by older versions.
+    #[serde(default)]
+    pub ended_at: Option<DateTime<Local>>,
     pub duration_ms: u64,
     pub provider_used: String,
     pub model_used: String,
@@ -573,6 +635,9 @@ pub struct Meeting {
     #[serde(default)]
     pub ai_summary_provider: String,
     pub speakers: BTreeMap<String, String>, // speaker_id -> display name
+    /// Who a speaker sounds like, by speaker id: a voiceprint::Person id, until the user answers.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub voice_guesses: BTreeMap<String, String>,
     pub segments: Vec<TranscriptSegment>,
     pub stats: EfficiencyStats,
     pub folder_name: String,
@@ -597,6 +662,7 @@ impl Meeting {
             id: short_id,
             title,
             created_at: now,
+            ended_at: None,
             duration_ms: 0,
             provider_used: provider.to_string(),
             model_used: model.to_string(),
@@ -604,11 +670,40 @@ impl Meeting {
             ai_summary: String::new(),
             ai_summary_provider: String::new(),
             speakers,
+            voice_guesses: BTreeMap::new(),
             segments: Vec::new(),
             stats: EfficiencyStats::default(),
             folder_name,
             audio_file: None,
         }
+    }
+
+    pub fn default_title(at: DateTime<Local>) -> String {
+        format!("Meeting {}", at.format("%b %d, %H:%M"))
+    }
+
+    /// True while the title is still one Waffle made up, i.e. not typed by the user or taken from
+    /// their calendar.
+    pub fn has_placeholder_title(&self) -> bool {
+        self.title.trim().is_empty()
+            || self.title == "Untitled Meeting"
+            || self.title == Self::default_title(self.created_at)
+            || self.title.ends_with(&self.created_at.format(" — %H:%M").to_string())
+    }
+
+    /// Recording starts at `at`. A blank note may have been created long before, so its creation
+    /// time (and the default title derived from it) must not be kept as the start time.
+    pub fn mark_started(&mut self, at: DateTime<Local>) {
+        if self.title == Self::default_title(self.created_at) {
+            self.title = Self::default_title(at);
+        }
+        self.created_at = at;
+        self.ended_at = None;
+    }
+
+    pub fn end_time(&self) -> DateTime<Local> {
+        self.ended_at
+            .unwrap_or_else(|| self.created_at + chrono::Duration::milliseconds(self.duration_ms as i64))
     }
 
     pub fn speaker_display_name(&self, speaker_id: &str) -> String {
@@ -670,6 +765,8 @@ pub enum PipelineEvent {
         text: String,
     },
     FinalSegment(TranscriptSegment),
+    /// Who spoke when on one channel, as far as is known.
+    Speakers(AudioChannel, crate::speakers::Voices),
     StatsDelta {
         raw_capture_bytes: u64,
         downsampled_pcm_bytes: u64,
@@ -684,10 +781,18 @@ pub enum PipelineEvent {
         codec_name: Option<String>,
     },
     StatusMessage(String),
+    ImportProgress {
+        progress_pct: f32,
+        processed_ms: u64,
+        total_ms: u64,
+    },
+    ImportFinished {
+        segments_added: usize,
+    },
     Error(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Default, Debug, Clone, Serialize, Deserialize)]
 pub struct AudioDeviceList {
     pub input_devices: Vec<String>,
     pub output_loopback_devices: Vec<String>,

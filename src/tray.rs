@@ -6,6 +6,8 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayCommand {
+    /// Open the window as it was last used (bar or full).
+    Show,
     ShowMiniPopup,
     ShowFullDashboard,
     ToggleRecording,
@@ -15,6 +17,17 @@ pub enum TrayCommand {
 
 pub struct WaffleTray {
     _tray: TrayIcon,
+    items: [MenuItem; 5],
+}
+
+/// Bar, window, record, hide, quit.
+fn menu_labels(language: &str) -> [&'static str; 5] {
+    match language {
+        "es" => ["Barra de grabación", "Abrir Waffle", "Iniciar o detener grabación", "Ocultar en la bandeja", "Salir de Waffle"],
+        "pt" => ["Barra de gravação", "Abrir o Waffle", "Iniciar ou parar gravação", "Ocultar na bandeja", "Sair do Waffle"],
+        "fr" => ["Barre d’enregistrement", "Ouvrir Waffle", "Démarrer ou arrêter l’enregistrement", "Masquer dans la zone de notification", "Quitter Waffle"],
+        _ => ["Recorder bar", "Open Waffle", "Start or stop recording", "Hide to tray", "Quit Waffle"],
+    }
 }
 
 impl WaffleTray {
@@ -25,11 +38,8 @@ impl WaffleTray {
         let (rgba, w, h) = build_waffle_icon_rgba();
         let tray_icon_img = Icon::from_rgba(rgba, w, h).ok()?;
 
-        let item_mini = MenuItem::new("Mini Glass Recorder", true, None);
-        let item_dash = MenuItem::new("Open Waffle Dashboard", true, None);
-        let item_rec = MenuItem::new("Start / Stop Recording", true, None);
-        let item_hide = MenuItem::new("Hide to Tray", true, None);
-        let item_quit = MenuItem::new("Quit Waffle", true, None);
+        let items = menu_labels("").map(|label| MenuItem::new(label, true, None));
+        let [item_mini, item_dash, item_rec, item_hide, item_quit] = &items;
 
         let id_mini: MenuId = item_mini.id().clone();
         let id_dash: MenuId = item_dash.id().clone();
@@ -38,16 +48,16 @@ impl WaffleTray {
         let id_quit: MenuId = item_quit.id().clone();
 
         let menu = Menu::new();
-        let _ = menu.append(&item_mini);
-        let _ = menu.append(&item_dash);
+        let _ = menu.append(item_mini);
+        let _ = menu.append(item_dash);
         let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&item_rec);
-        let _ = menu.append(&item_hide);
+        let _ = menu.append(item_rec);
+        let _ = menu.append(item_hide);
         let _ = menu.append(&PredefinedMenuItem::separator());
-        let _ = menu.append(&item_quit);
+        let _ = menu.append(item_quit);
 
         let tray = TrayIconBuilder::new()
-            .with_tooltip(format!("{} — Click for Glass Mini Recorder", APP_NAME))
+            .with_tooltip(format!("{} — click to open", APP_NAME))
             .with_icon(tray_icon_img)
             .with_menu(Box::new(menu))
             .with_menu_on_left_click(false)
@@ -65,7 +75,7 @@ impl WaffleTray {
                         button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
                         ..
-                    } => cb_click(TrayCommand::ShowMiniPopup),
+                    } => cb_click(TrayCommand::Show),
                     TrayIconEvent::DoubleClick {
                         button: MouseButton::Left,
                         ..
@@ -97,6 +107,12 @@ impl WaffleTray {
             }
         });
 
-        Some(Self { _tray: tray })
+        Some(Self { _tray: tray, items })
+    }
+
+    pub fn set_language(&self, language: &str) {
+        for (item, label) in self.items.iter().zip(menu_labels(language)) {
+            item.set_text(label);
+        }
     }
 }

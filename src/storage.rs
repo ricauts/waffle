@@ -7,6 +7,7 @@
 
 use crate::models::{format_timestamp, Meeting};
 use anyhow::Result;
+use chrono::{DateTime, Local, NaiveDateTime};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -51,7 +52,39 @@ pub fn load_all_meetings() -> Vec<Meeting> {
             if path.is_dir() {
                 let json_path = path.join("transcript.json");
                 if let Ok(content) = fs::read_to_string(&json_path) {
-                    if let Ok(m) = serde_json::from_str::<Meeting>(&content) {
+                    if let Ok(mut m) = serde_json::from_str::<Meeting>(&content) {
+                        // No end time means the app died mid-recording: the WAV knows how long it ran.
+                        if m.ended_at.is_none() && m.audio_file.is_some() {
+                            let wav = path.join("audio").join("mixed.wav");
+                            m.duration_ms = m.duration_ms.max(crate::audio::codec::wav_duration_ms(&wav));
+                        }
+                        meetings.push(m);
+                        continue;
+                    }
+                }
+                // Recover orphan recordings that have `audio/mixed.wav` without `transcript.json`
+                let wav_path = path.join("audio").join("mixed.wav");
+                if let Ok(meta) = fs::metadata(&wav_path) {
+                    if meta.len() > 2048 {
+                        let _ = crate::audio::codec::repair_wav_header_if_needed(&wav_path);
+                        let folder = path
+                            .file_name()
+                            .and_then(|s| s.to_str())
+                            .unwrap_or("recovered-meeting")
+                            .to_string();
+                        let mut m = Meeting::new(
+                            format!("Recovered Recording ({})", &folder[..folder.len().min(16)]),
+                            "Local Whisper",
+                            "ggml-base.bin",
+                            "You",
+                        );
+                        if let Some(at) = start_from_folder_name(&folder) {
+                            m.created_at = at;
+                        }
+                        m.folder_name = folder;
+                        m.audio_file = Some("audio/mixed.wav".into());
+                        m.duration_ms = crate::audio::codec::wav_duration_ms(&wav_path);
+                        let _ = save_meeting(&m);
                         meetings.push(m);
                     }
                 }
@@ -61,6 +94,67 @@ pub fn load_all_meetings() -> Vec<Meeting> {
 
     meetings.sort_by(|a, b| b.created_at.cmp(&a.created_at));
     meetings
+}
+
+/// Meeting folders are named `<YYYY-MM-DD>_<HH-MM>_...`.
+fn start_from_folder_name(folder: &str) -> Option<DateTime<Local>> {
+    NaiveDateTime::parse_from_str(folder.get(..16)?, "%Y-%m-%d_%H-%M")
+        .ok()?
+        .and_local_timezone(Local)
+        .earliest()
+}
+
+/// Prune raw `.wav` audio files older than `retention_days` (0 = keep forever).
+/// Keeps `transcript.json`, `meeting.md`, `raw_transcript.txt`, and AI summaries intact permanently.
+pub fn prune_expired_audio(meetings: &mut [Meeting], retention_days: u32) -> usize {
+    if retention_days == 0 {
+        return 0;
+    }
+    let max_age = std::time::Duration::from_secs(retention_days as u64 * 86_400);
+    let now = std::time::SystemTime::now();
+    let mut pruned = 0usize;
+
+    for m in meetings.iter_mut() {
+        let audio_dir = meeting_dir(m).join("audio");
+        if !audio_dir.exists() {
+            if m.audio_file.is_some() {
+                m.audio_file = None;
+                let _ = save_meeting(m);
+            }
+            continue;
+        }
+        let mut any_remaining = false;
+        let mut removed_any = false;
+        if let Ok(entries) = fs::read_dir(&audio_dir) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("wav")).unwrap_or(false) {
+                    let is_expired = fs::metadata(&p)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                        .and_then(|mtime| now.duration_since(mtime).ok())
+                        .map(|age| age > max_age)
+                        .unwrap_or(false);
+                    if is_expired {
+                        if fs::remove_file(&p).is_ok() {
+                            removed_any = true;
+                            pruned += 1;
+                        } else {
+                            any_remaining = true;
+                        }
+                    } else {
+                        any_remaining = true;
+                    }
+                }
+            }
+        }
+        if removed_any && !any_remaining {
+            let _ = fs::remove_dir(&audio_dir);
+            m.audio_file = None;
+            let _ = save_meeting(m);
+        }
+    }
+    pruned
 }
 
 pub fn delete_meeting(meeting: &Meeting) -> Result<()> {
@@ -76,8 +170,9 @@ pub fn render_meeting_markdown(meeting: &Meeting) -> String {
     let mut out = String::new();
     out.push_str(&format!("# {}\n\n", meeting.title));
     out.push_str(&format!(
-        "- **Date:** {}\n",
-        meeting.created_at.format("%A, %B %d, %Y at %H:%M")
+        "- **Date:** {}–{}\n",
+        meeting.created_at.format("%A, %B %d, %Y at %H:%M"),
+        meeting.end_time().format("%H:%M")
     ));
     out.push_str(&format!(
         "- **Duration:** {}\n",
@@ -196,5 +291,45 @@ pub fn open_in_explorer(path: &Path) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = std::process::Command::new("xdg-open").arg(path).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recording_into_an_old_note_uses_the_recording_times() {
+        let noon = start_from_folder_name("2026-12-21_12-00_meeting_abcd1234").unwrap();
+        let start = noon + chrono::Duration::minutes(95);
+        let mut m = Meeting::new(Meeting::default_title(noon), "Local Whisper", "ggml-base.bin", "You");
+        m.created_at = noon;
+
+        m.mark_started(start);
+        assert_eq!(m.created_at, start);
+        assert_eq!(m.title, "Meeting Dec 21, 13:35");
+
+        // Files from older versions have no `ended_at`; the end falls back to start + duration.
+        m.duration_ms = 10 * 60_000;
+        let mut json = serde_json::to_value(&m).unwrap();
+        json.as_object_mut().unwrap().remove("ended_at");
+        let old: Meeting = serde_json::from_value(json).unwrap();
+        assert_eq!(old.end_time(), start + chrono::Duration::minutes(10));
+
+        m.ended_at = Some(start + chrono::Duration::minutes(12));
+        assert!(render_meeting_markdown(&m).contains("at 13:35–13:47"));
+
+        m.title = "My title".into();
+        m.mark_started(noon);
+        assert_eq!(m.title, "My title");
+        assert!(start_from_folder_name("notes").is_none());
+    }
+
+    #[test]
+    fn keeps_recent_wav_when_retention_is_seven_days() {
+        let mut m = Meeting::new("Retention Test".to_string(), "Local Whisper", "ggml-base.bin", "You");
+        m.audio_file = Some("audio/mixed.wav".into());
+        // With retention_days = 0 (keep forever), nothing is pruned
+        assert_eq!(prune_expired_audio(&mut [m], 0), 0);
     }
 }

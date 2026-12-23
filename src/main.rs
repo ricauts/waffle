@@ -1,26 +1,34 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![recursion_limit = "256"]
 
 mod ai;
+mod ask;
 mod audio;
 mod autodetect;
 mod benchmark;
 mod brand;
 mod call_names;
+mod clipboard;
 mod config;
 mod diarize;
 mod echo_dedup;
 mod glass;
 mod ics;
+mod language;
+mod markdown;
 mod memory;
 mod models;
 mod paths;
 mod plugins;
+mod speakers;
+mod speech_models;
 mod startup;
 mod storage;
 mod transcribe;
 mod tray;
 mod ui_kit;
 mod updater;
+mod voiceprint;
 mod webview_app;
 
 use crate::benchmark::{render_benchmark_markdown, run_pipeline_benchmark};
@@ -38,6 +46,14 @@ fn attach_parent_console_if_windows() {
 
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().collect();
+
+    // Helper process that runs a local speech model (see transcribe::engine); not for people to call.
+    if args.get(1).is_some_and(|a| a == "--speech-worker") {
+        return transcribe::engine::run_worker(&args[2..]);
+    }
+    if args.get(1).is_some_and(|a| a == "--speaker-worker") {
+        return speakers::run_worker(&args[2..]);
+    }
 
     // Clean up any `.exe.old` left by the auto-updater & migrate legacy CWD folders to %LOCALAPPDATA%\Waffle
     startup::cleanup_old_update_binary();
@@ -69,7 +85,7 @@ fn main() -> anyhow::Result<()> {
         println!("  --no-startup    (with --install) Skip Run at Windows Startup");
         println!("  --devices       List Windows WASAPI microphone & speaker loopback devices");
         println!("  --providers     Inspect connected AI plan subscriptions & local runtimes");
-        println!("  --benchmark     Run the 5-minute dual-channel DSP/FLAC + BM25 memory benchmark");
+        println!("  --benchmark     Time the audio pipeline on a simulated 5-minute meeting");
         println!("  --version       Print version");
         return Ok(());
     }
@@ -93,11 +109,7 @@ fn main() -> anyhow::Result<()> {
 
     if args.iter().any(|a| a == "--benchmark") {
         let report = run_pipeline_benchmark();
-        let md = render_benchmark_markdown(&report);
-        if let Err(e) = std::fs::write("BENCHMARKS.md", &md) {
-            eprintln!("Warning: could not write BENCHMARKS.md: {}", e);
-        }
-        println!("{}", md);
+        println!("{}", render_benchmark_markdown(&report));
         return Ok(());
     }
 
@@ -134,6 +146,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     let cfg = load_config();
-    let launch_mini = args.iter().any(|a| a == "--mini") || cfg.start_in_mini_popup;
+    // Setup lives in the full window, so the bar has to wait until it is done.
+    let launch_mini = cfg.onboarding_completed && (args.iter().any(|a| a == "--mini") || cfg.start_in_mini_popup);
     webview_app::run_desktop_app(launch_mini)
 }

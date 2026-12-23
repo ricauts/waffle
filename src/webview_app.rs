@@ -3,20 +3,23 @@
 //! Zero Electron, zero Node.js — embeds the modern minimalist Glass UI right inside `waffle.exe`
 //! using Windows' built-in Edge WebView2 for razor-sharp DirectWrite typography & real frosted glass.
 
+use crate::ai::catalog::{list_models, model_name, presets, ModelOption};
 use crate::ai::{
-    apply_memories_from_ai_output, build_ask_prompt, build_summary_prompt, fetch_openrouter_models,
-    probe_connected_providers, run_ai_completion, strip_memory_tags_for_display,
-    ConnectedProviderStatus, ModelOption,
+    apply_memories_from_ai_output, build_summary_prompt, build_title_prompt,
+    clean_title, is_ai_configured, probe_connected_providers, run_ai_completion, strip_memory_tags_for_display,
+    ConnectedProviderStatus,
 };
+use crate::ask::Exchange;
 use crate::audio::{list_audio_devices, AudioPipelineMessage, CaptureSession};
 use crate::autodetect::{detect_active_meeting, set_keep_awake, DetectedMeeting};
-use crate::benchmark::{current_process_rss_mb, render_benchmark_markdown, run_pipeline_benchmark, BenchmarkReport};
+use crate::benchmark::{current_process_rss_mb, run_pipeline_benchmark, BenchmarkReport};
 use crate::brand::{build_tao_window_icon, APP_NAME, APP_TAGLINE};
 use crate::call_names::{CallNameWatcher, SpeakerNameTimeline};
 use crate::config::{load_config, save_config};
 use crate::echo_dedup::insert_with_echo_dedup;
-use crate::glass::{apply_window_glass, set_window_rect_win32, GlassStyle};
+use crate::glass::{apply_window_glass, brightness_behind, refit_bar, set_window_rect_win32, GlassStyle};
 use crate::ics::{fetch_ics_url, find_current_scheduled_event, load_ics_file, ScheduledEvent};
+use crate::language::MeetingLanguage;
 use crate::memory::{MemoryKind, MemoryVault};
 use crate::models::{
     AiProviderKind, AppConfig, AudioChannel, AudioDeviceList, CaptureMode, Meeting, PipelineEvent,
@@ -27,13 +30,16 @@ use crate::plugins::{
     delete_plugin, is_plugin_installed, plugin_catalog, spawn_plugin_download, DownloadUpdate,
     PluginSpec,
 };
+use crate::speakers::{assign, carry_names, Voices, PENDING};
+use crate::speech_models::{HubFile, HubModel, SpeechInfo, SpeechTest};
 use crate::startup::{install_windows_app, is_run_at_startup, set_run_at_startup};
 use crate::storage::{
     delete_meeting, load_all_meetings, meeting_dir, open_in_explorer, render_meeting_markdown,
-    render_raw_transcript, save_meeting,
+    save_meeting,
 };
 use crate::transcribe::{spawn_live_transcriber, spawn_wav_file_import};
 use crate::tray::{TrayCommand, WaffleTray};
+use crate::voiceprint::{length_ms, prints, stretches, People, Print, Stretch, MIN_SPEECH_MS};
 use crate::updater::{
     check_for_updates, download_and_install_update, UpdateInfo, CURRENT_VERSION,
 };
@@ -47,20 +53,24 @@ use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
 use tokio::sync::mpsc;
-use wry::WebViewBuilder;
+use wry::{MemoryUsageLevel, WebViewBuilder, WebViewExtWindows};
 
 const INDEX_HTML: &str = include_str!("../ui/index.html");
 const STYLES_CSS: &str = include_str!("../ui/styles.css");
+const I18N_JS: &str = include_str!("../ui/i18n.js");
 const APP_JS: &str = include_str!("../ui/app.js");
+
+/// Recorder bar size in logical pixels.
+const PILL_SIZE: LogicalSize<f64> = LogicalSize::new(196.0, 34.0);
 
 fn build_embedded_html() -> String {
     INDEX_HTML
         .replace("/*__WAFFLE_TOKENS__*/", &crate::ui_kit::render_theme_tokens_css())
         .replace(
             "/*__WAFFLE_CSS__*/",
-            &format!("{}\n{}", STYLES_CSS, crate::ui_kit::render_funky_components_css()),
+            &format!("{}\n{}", crate::ui_kit::render_components_css(), STYLES_CSS),
         )
-        .replace("/*__WAFFLE_JS__*/", APP_JS)
+        .replace("/*__WAFFLE_JS__*/", &format!("{}\n{}", I18N_JS, APP_JS))
 }
 
 #[allow(dead_code)]
@@ -73,23 +83,64 @@ enum UserEvent {
     CallDetected(DetectedMeeting),
     CallEnded,
     PipelineEv(PipelineEvent),
+    /// Event from a background import/re-transcription, tagged with the job's cancel flag (its identity).
+    JobEv(Arc<AtomicBool>, PipelineEvent),
     PluginDl(DownloadUpdate),
+    /// Audio devices and AI plans found on this computer.
+    Probed(AudioDeviceList, Vec<ConnectedProviderStatus>),
+    /// Setup check that finished: which one, its sequence number, and the error if it failed.
+    Checked(&'static str, u64, Result<(), String>),
     IcsResult(Result<Vec<ScheduledEvent>, String>),
-    OpenRouterModels(Result<Vec<ModelOption>, String>),
+    /// The models an AI provider offers.
+    AiModels(AiProviderKind, Result<Vec<ModelOption>, String>),
+    HubModels(Result<Vec<HubModel>, String>),
+    HubFiles(String, Result<Vec<HubFile>, String>),
+    /// Plugin id of a speech model that was timed on this computer, and how it did.
+    SpeechTested(String, Result<SpeechTest, String>),
     AiFinished(Result<AiDone, String>),
+    /// A recording was stopped and its last words have been transcribed.
+    LiveFinished(String),
+    /// Who spoke when in a meeting being recorded.
+    LiveSpeakers(String, AudioChannel, Voices),
+    /// Meeting id, whether the user asked for the name (then any title may be replaced), and the reply.
+    MeetingNamed(String, bool, Result<String, String>),
+    /// Prints of the unnamed speakers of a meeting, to compare with the voices Waffle remembers.
+    VoicesHeard(String, Result<BTreeMap<String, Print>, String>),
+    /// Name and print of a voice to remember.
+    VoiceLearned(String, Result<Print, String>),
     UpdateChecked(Result<UpdateInfo, String>, bool),
     UpdateInstallDone(Result<(), String>),
+}
+
+/// What the chosen AI provider answered when asked for its models.
+#[derive(Default, Serialize)]
+struct AiModels {
+    provider: Option<AiProviderKind>,
+    loading: bool,
+    models: Vec<ModelOption>,
+    error: String,
 }
 
 #[derive(Debug)]
 struct AiDone {
     output_markdown: String,
     extracted_raw: String,
-    provider_label: String,
+    /// Name and version of the model that wrote it.
+    model: String,
     latency_ms: u64,
     meeting_id: Option<String>,
     meeting_title: Option<String>,
     is_summary: bool,
+}
+
+/// Whether a transcription key or AI plan really works, tried with a real request.
+#[derive(Serialize)]
+struct SetupCheck {
+    #[serde(skip)]
+    seq: u64,
+    provider: Value,
+    state: &'static str, // checking | ok | failed
+    message: String,
 }
 
 #[derive(Serialize)]
@@ -100,6 +151,8 @@ struct PluginView {
     size_label: String,
     description: String,
     install_rel_path: String,
+    /// What is known about a speech model from Waffle's own list.
+    speech: Option<&'static SpeechInfo>,
     installed: bool,
     progress_bytes: Option<u64>,
     progress_total: Option<u64>,
@@ -114,30 +167,60 @@ struct ConnectedProviderView {
     detail: String,
 }
 
+/// A background import / re-transcription. New segments are buffered here so the meeting's existing
+/// transcript stays intact (in memory and on disk) until the job succeeds.
+struct RetranscribeJob {
+    meeting_id: String,
+    cancel: Arc<AtomicBool>,
+    provider: String,
+    model: String,
+    progress_pct: f32,
+    processed_ms: u64,
+    total_ms: u64,
+    segments: Vec<TranscriptSegment>,
+}
+
 struct CoreState {
     rt: tokio::runtime::Runtime,
     config: AppConfig,
     devices: AudioDeviceList,
     window_mode: String, // "mini" | "dashboard"
-    is_maximized: bool,
     allow_exit: bool,
 
     meetings: Vec<Meeting>,
     selected_meeting_id: Option<String>,
     recording_meeting_id: Option<String>,
     recording_started_for_call: bool,
+    /// Language of the meeting being recorded: what was chosen, and what the transcriber follows.
+    recording_language: String,
+    live_language: Arc<Mutex<MeetingLanguage>>,
+    /// Channels of that meeting where several people have been heard.
+    shared_channels: Vec<AudioChannel>,
+    retranscribe: Option<RetranscribeJob>,
 
     scheduled_events: Vec<ScheduledEvent>,
     ics_syncing: bool,
 
     memory_vault: MemoryVault,
+    people: People,
+    /// How much speech each speaker had when last compared with the voices Waffle remembers, by
+    /// meeting and speaker id.
+    voices_checked: BTreeMap<(String, String), u64>,
+    voices_busy: bool,
     connected_providers: Vec<ConnectedProviderStatus>,
-    openrouter_models: Vec<ModelOption>,
-    openrouter_loading: bool,
+    ai_models: AiModels,
+
+    hub_models: Vec<HubModel>,
+    hub_loading: bool,
+    /// Versions of a Hugging Face model, by repository.
+    hub_files: BTreeMap<String, Vec<HubFile>>,
+    /// Results of timing speech models on this computer, by plugin id.
+    speech_tests: BTreeMap<String, SpeechTest>,
+    speech_testing: Option<String>,
 
     ai_busy: bool,
-    ask_answer: String,
-    ask_meta: String,
+    /// The conversation on the Ask page.
+    chat: Vec<Exchange>,
 
     plugin_specs: Vec<PluginSpec>,
     plugin_progress: BTreeMap<String, (u64, Option<u64>, String)>,
@@ -153,6 +236,9 @@ struct CoreState {
 
     status_line: String,
     last_error: Option<String>,
+    /// Results of the setup checks, by "stt" / "ai". Only the newest request of each may answer.
+    checks: BTreeMap<&'static str, SetupCheck>,
+    check_seq: u64,
     benchmark_report: Option<BenchmarkReport>,
 
     run_at_startup: bool,
@@ -173,8 +259,8 @@ impl CoreState {
             .expect("failed to create tokio runtime");
 
         let config = load_config();
-        let devices = list_audio_devices();
         let mut meetings = load_all_meetings();
+        let _ = crate::storage::prune_expired_audio(&mut meetings, config.wav_retention_days);
         if meetings.is_empty() {
             meetings.push(Meeting::new(
                 "Untitled Meeting".to_string(),
@@ -184,7 +270,8 @@ impl CoreState {
             ));
         }
         let selected_meeting_id = meetings.first().map(|m| m.id.clone());
-        let connected_providers = probe_connected_providers(&config);
+        let mut plugin_specs = plugin_catalog();
+        plugin_specs.extend(crate::speech_models::installed_custom_specs(&plugin_specs));
         let auto_detect_enabled = Arc::new(AtomicBool::new(config.auto_detect_meetings));
         let run_at_startup = is_run_at_startup();
         let installed_target = install_dir().join("waffle.exe");
@@ -195,24 +282,33 @@ impl CoreState {
         Self {
             rt,
             config,
-            devices,
+            devices: AudioDeviceList::default(),
             window_mode: if start_mini { "mini" } else { "dashboard" }.to_string(),
-            is_maximized: false,
             allow_exit: false,
             meetings,
             selected_meeting_id,
             recording_meeting_id: None,
             recording_started_for_call: false,
+            recording_language: "auto".into(),
+            live_language: Arc::new(Mutex::new(MeetingLanguage::new("auto", &[]))),
+            shared_channels: Vec::new(),
+            retranscribe: None,
             scheduled_events: Vec::new(),
             ics_syncing: false,
             memory_vault: MemoryVault::load(),
-            connected_providers,
-            openrouter_models: default_openrouter_models(),
-            openrouter_loading: false,
+            people: People::load(),
+            voices_checked: BTreeMap::new(),
+            voices_busy: false,
+            connected_providers: Vec::new(),
+            ai_models: AiModels::default(),
+            hub_models: Vec::new(),
+            hub_loading: false,
+            hub_files: BTreeMap::new(),
+            speech_tests: crate::speech_models::load_tests(),
+            speech_testing: None,
             ai_busy: false,
-            ask_answer: String::new(),
-            ask_meta: String::new(),
-            plugin_specs: plugin_catalog(),
+            chat: Vec::new(),
+            plugin_specs,
             plugin_progress: BTreeMap::new(),
             capture_session: None,
             speaker_timeline: SpeakerNameTimeline::new(),
@@ -223,6 +319,8 @@ impl CoreState {
             last_dismissed_window: None,
             status_line: "Ready — click Record anytime.".to_string(),
             last_error: None,
+            checks: BTreeMap::new(),
+            check_seq: 0,
             benchmark_report: None,
             run_at_startup,
             is_installed_app,
@@ -234,6 +332,58 @@ impl CoreState {
         }
     }
 
+    /// Download a plugin in the background unless it is installed or already on its way.
+    fn start_download(&mut self, id: &str, proxy: &EventLoopProxy<UserEvent>) -> bool {
+        let Some(spec) = self.plugin_specs.iter().find(|p| p.id == id).cloned() else {
+            return false;
+        };
+        if is_plugin_installed(&spec) || self.plugin_progress.contains_key(id) {
+            return false;
+        }
+        self.plugin_progress.insert(id.to_string(), (0, None, "Starting download...".into()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        spawn_plugin_download(&self.rt, spec, tx);
+        let proxy = proxy.clone();
+        std::thread::spawn(move || {
+            while let Ok(update) = rx.recv() {
+                let done = matches!(update, DownloadUpdate::Finished { .. } | DownloadUpdate::Failed { .. });
+                let _ = proxy.send_event(UserEvent::PluginDl(update));
+                if done {
+                    break;
+                }
+            }
+        });
+        true
+    }
+
+    /// Transcribe with this model from now on, downloading it and its engine if needed.
+    fn use_speech_model(&mut self, id: &str, proxy: &EventLoopProxy<UserEvent>) {
+        let Some(file) = self
+            .plugin_specs
+            .iter()
+            .find(|p| p.id == id && p.category == crate::plugins::PluginCategory::LocalSpeechModel)
+            .and_then(|p| p.install_rel_path.rsplit('/').next())
+        else {
+            return;
+        };
+        self.config.provider = ProviderKind::LocalWhisper;
+        self.config.model = file.to_string();
+        self.last_error = None;
+        let _ = save_config(&self.config);
+        let engine = self.start_download(crate::speech_models::engine_id(file), proxy);
+        let model = self.start_download(id, proxy);
+        if self.config.separate_voices {
+            self.get_voice_model(proxy);
+        }
+        self.status_line = if engine || model { "Downloading transcription…" } else { "Transcription is ready." }.into();
+    }
+
+    /// Download what is needed to tell voices apart.
+    fn get_voice_model(&mut self, proxy: &EventLoopProxy<UserEvent>) {
+        self.start_download("transcribe-cpp-engine", proxy);
+        self.start_download(crate::speakers::MODEL_ID, proxy);
+    }
+
     fn selected_meeting_mut(&mut self) -> Option<&mut Meeting> {
         let id = self.selected_meeting_id.as_deref()?;
         self.meetings.iter_mut().find(|m| m.id == id)
@@ -241,6 +391,82 @@ impl CoreState {
 
     fn meeting_by_id_mut(&mut self, id: &str) -> Option<&mut Meeting> {
         self.meetings.iter_mut().find(|m| m.id == id)
+    }
+
+    /// End the current background job (finished, cancelled or superseded) and stop its worker.
+    /// The new transcript replaces the old one only if the job completed; a partial result is kept
+    /// only when there was no previous transcript to protect.
+    fn end_retranscribe(&mut self, completed: bool) {
+        let Some(job) = self.retranscribe.take() else {
+            return;
+        };
+        job.cancel.store(true, Ordering::Relaxed);
+        let local_name = self.config.local_user_name.clone();
+        if let Some(m) = self.meeting_by_id_mut(&job.meeting_id) {
+            if should_commit_transcript(completed, job.segments.len(), m.segments.len()) {
+                // The new transcript numbers its voices again, so names follow the voice.
+                let is_custom = |id: &str, name: &str| name != pretty_default_speaker(id, &local_name);
+                let names = carry_names(&m.segments, &job.segments, &m.speakers, is_custom);
+                for seg in job.segments.iter().filter(|s| !s.speaker_id.starts_with("uia_")) {
+                    let id = &seg.speaker_id;
+                    let name = names.get(id).cloned().unwrap_or_else(|| pretty_default_speaker(id, &local_name));
+                    m.speakers.insert(id.clone(), name);
+                }
+                m.segments = job.segments;
+                m.voice_guesses.clear();
+                m.provider_used = job.provider;
+                m.model_used = job.model;
+                let _ = save_meeting(m);
+                self.voices_checked.retain(|(meeting, _), _| *meeting != job.meeting_id);
+            }
+        }
+    }
+
+    /// Start transcribing `wav_path` into `meeting_id` in the background, replacing any running job.
+    fn start_retranscribe(
+        &mut self,
+        meeting_id: String,
+        total_ms: u64,
+        wav_path: std::path::PathBuf,
+        language: Option<String>,
+        proxy: &EventLoopProxy<UserEvent>,
+    ) {
+        self.end_retranscribe(false);
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.retranscribe = Some(RetranscribeJob {
+            meeting_id,
+            cancel: cancel.clone(),
+            provider: self.config.provider.short_label().to_string(),
+            model: self.config.active_model().to_string(),
+            progress_pct: 1.0,
+            processed_ms: 0,
+            total_ms,
+            segments: Vec::new(),
+        });
+        let (ui_tx, mut ui_rx) = mpsc::unbounded_channel();
+        let mut config = self.config.clone();
+        config.language = language.unwrap_or(config.language);
+        spawn_wav_file_import(
+            &self.rt,
+            total_ms,
+            wav_path,
+            config,
+            ui_tx,
+            cancel.clone(),
+        );
+        let p_fwd = proxy.clone();
+        self.rt.spawn(async move {
+            while let Some(ev) = ui_rx.recv().await {
+                let _ = p_fwd.send_event(UserEvent::JobEv(cancel.clone(), ev));
+            }
+        });
+    }
+
+    /// The chosen AI model, as people know it.
+    fn ai_model_name(&self) -> String {
+        let id = self.config.active_ai_model();
+        let listed = self.ai_models.models.iter().filter(|_| self.ai_models.provider == Some(self.config.ai_provider));
+        listed.into_iter().find(|m| m.id == id).map_or_else(|| model_name(&id), |m| m.name.clone())
     }
 
     fn snapshot_json(&self) -> Value {
@@ -256,6 +482,7 @@ impl CoreState {
                     size_label: spec.size_label.to_string(),
                     description: spec.description.to_string(),
                     install_rel_path: spec.install_rel_path.to_string(),
+                    speech: crate::speech_models::speech_info(spec.id),
                     installed: is_plugin_installed(spec),
                     progress_bytes: prog.map(|p| p.0),
                     progress_total: prog.and_then(|p| p.1),
@@ -315,7 +542,7 @@ impl CoreState {
                     "label": p.label(),
                     "category": p.category(),
                     "default_model": p.default_model(),
-                    "models": curated_models_for_ai(*p),
+                    "models": presets(*p),
                 })
             })
             .collect();
@@ -331,16 +558,95 @@ impl CoreState {
             None
         };
 
+        let active_model_str = self.config.active_model();
+        let model_english_only =
+            crate::models::is_english_only_stt_model(self.config.provider, &active_model_str);
+        let lang_norm = self.config.language.trim().to_ascii_lowercase();
+        let language_warning: Option<String> = if model_english_only {
+            if lang_norm.is_empty() || lang_norm == "auto" {
+                Some(format!(
+                    "'{}' only understands English. Switch to a model that knows your languages.",
+                    active_model_str
+                ))
+            } else if !lang_norm.starts_with("en") {
+                Some(format!(
+                    "'{}' only supports English, so '{}' meetings won't transcribe properly. Switch to a model that knows your languages.",
+                    active_model_str, self.config.language
+                ))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let sel_id = self.selected_meeting_id.as_deref();
+        // Memory optimization: send full segments/notes ONLY for the active meeting;
+        // non-selected meetings carry lightweight metadata so WebView2's V8 heap stays tiny.
+        let slim_meetings: Vec<Value> = self
+            .meetings
+            .iter()
+            .map(|m| {
+                if sel_id == Some(m.id.as_str()) {
+                    let mut v = serde_json::to_value(m).unwrap_or(Value::Null);
+                    if let Some(job) = self.retranscribe.as_ref().filter(|j| j.meeting_id == m.id) {
+                        v["segments"] = json!(job.segments);
+                    }
+                    v
+                } else {
+                    let preview: String = m
+                        .segments
+                        .iter()
+                        .take(3)
+                        .map(|seg| seg.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .chars()
+                        .take(180)
+                        .collect();
+                    json!({
+                        "id": m.id,
+                        "title": m.title,
+                        "created_at": m.created_at,
+                        "ended_at": m.ended_at,
+                        "duration_ms": m.duration_ms,
+                        "provider_used": m.provider_used,
+                        "model_used": m.model_used,
+                        "audio_file": m.audio_file,
+                        "segment_count": m.segments.len(),
+                        "preview": preview,
+                        "speakers": m.speakers,
+                        "segments": [],
+                        "stats": m.stats,
+                    })
+                }
+            })
+            .collect();
+
+        let retranscribe_progress = self.retranscribe.as_ref().map(|job| {
+            json!({
+                "meeting_id": job.meeting_id,
+                "pct": job.progress_pct.round(),
+                "processed_ms": job.processed_ms,
+                "total_ms": job.total_ms,
+                "segments": job.segments.len(),
+            })
+        });
+
         json!({
             "window_mode": self.window_mode,
-            "is_maximized": self.is_maximized,
             "config": self.config,
+            "model_english_only": model_english_only,
+            "language_warning": language_warning,
             "devices": self.devices,
-            "meetings": self.meetings,
+            "meetings": slim_meetings,
             "selected_meeting_id": self.selected_meeting_id,
             "recording_meeting_id": self.recording_meeting_id,
+            "retranscribing_meeting_id": self.retranscribe.as_ref().map(|j| j.meeting_id.as_str()),
+            "retranscribe_progress": retranscribe_progress,
             "is_recording": is_recording,
             "is_paused": is_paused,
+            "recording_language": self.recording_language,
             "elapsed_ms": elapsed_ms,
             "active_speaker_uia": active_speaker,
             "interim": self.interim_by_channel,
@@ -352,18 +658,33 @@ impl CoreState {
             "scheduled_events": self.scheduled_events,
             "ics_syncing": self.ics_syncing,
             "memory_entries": self.memory_vault.entries,
+            "known_voices": self.people.0.iter().map(|p| json!({
+                "id": p.id,
+                "name": p.name,
+                "learned_at": p.learned_at,
+                "speech_ms": p.print.speech_ms,
+            })).collect::<Vec<_>>(),
             "plugins": plugins,
             "connected_providers": providers,
             "stt_providers": stt_providers,
             "ai_providers": ai_providers,
             "summary_templates": templates,
-            "openrouter_models": self.openrouter_models,
-            "openrouter_loading": self.openrouter_loading,
+            "ai_models": self.ai_models,
+            "ai_model_name": self.ai_model_name(),
+            "hub_models": self.hub_models,
+            "hub_loading": self.hub_loading,
+            "hub_files": self.hub_files,
+            "speech_tests": self.speech_tests,
+            "speech_testing": self.speech_testing,
+            "recommended_speech": crate::speech_models::recommended(&self.config.spoken_languages).id,
             "ai_busy": self.ai_busy,
-            "ask_answer": self.ask_answer,
-            "ask_meta": self.ask_meta,
+            "chat": self.chat,
+            "ai_summary_html": sel_id
+                .and_then(|id| self.meetings.iter().find(|m| m.id == id))
+                .map(|m| crate::markdown::to_html(&m.ai_summary)),
             "status_line": self.status_line,
             "last_error": self.last_error,
+            "checks": self.checks,
             "rss_mb": current_process_rss_mb(),
             "benchmark_report": self.benchmark_report,
             "app_version": CURRENT_VERSION,
@@ -379,47 +700,17 @@ impl CoreState {
     }
 }
 
-fn default_openrouter_models() -> Vec<ModelOption> {
-    vec![
-        ModelOption { id: "anthropic/claude-sonnet-4.6".into(), name: "Claude Sonnet 4.6".into(), pricing: "$3.00/1M".into() },
-        ModelOption { id: "anthropic/claude-haiku-4.5".into(), name: "Claude Haiku 4.5".into(), pricing: "$0.80/1M".into() },
-        ModelOption { id: "openai/gpt-4o-mini".into(), name: "OpenAI GPT-4o Mini".into(), pricing: "$0.15/1M".into() },
-        ModelOption { id: "openai/gpt-4.1-mini".into(), name: "OpenAI GPT-4.1 Mini".into(), pricing: "$0.40/1M".into() },
-        ModelOption { id: "google/gemini-2.5-flash".into(), name: "Google Gemini 2.5 Flash".into(), pricing: "$0.15/1M".into() },
-        ModelOption { id: "google/gemini-2.5-pro".into(), name: "Google Gemini 2.5 Pro".into(), pricing: "$1.25/1M".into() },
-        ModelOption { id: "deepseek/deepseek-chat-v3-0324".into(), name: "DeepSeek V3".into(), pricing: "$0.27/1M".into() },
-        ModelOption { id: "meta-llama/llama-3.3-70b-instruct".into(), name: "Llama 3.3 70B Instruct".into(), pricing: "$0.12/1M".into() },
-    ]
-}
-
-fn curated_models_for_ai(kind: AiProviderKind) -> Vec<&'static str> {
-    match kind {
-        AiProviderKind::ClaudeSubscription => vec!["sonnet", "opus", "haiku"],
-        AiProviderKind::CodexSubscription => vec!["", "gpt-5.4", "gpt-5.3-codex", "o4-mini"],
-        AiProviderKind::AntigravitySubscription => vec!["", "gemini-2.5-pro", "gemini-2.5-flash"],
-        AiProviderKind::GeminiCliSubscription => vec!["", "gemini-2.5-pro", "gemini-2.5-flash"],
-        AiProviderKind::OpenRouterApi => vec![
-            "anthropic/claude-sonnet-4.6",
-            "openai/gpt-4o-mini",
-            "google/gemini-2.5-flash",
-            "deepseek/deepseek-chat-v3-0324",
-            "meta-llama/llama-3.3-70b-instruct",
-        ],
-        AiProviderKind::OpenAiApi => vec!["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o"],
-        AiProviderKind::AnthropicApi => vec!["claude-sonnet-4-6", "claude-haiku-4-5"],
-        AiProviderKind::GroqLlmApi => vec!["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
-        AiProviderKind::GeminiApi => vec!["gemini-2.5-flash", "gemini-2.5-pro"],
-        AiProviderKind::CustomOpenAiLlm => vec!["gpt-4o-mini"],
-        AiProviderKind::LocalLlamaCpp => vec![
-            "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-            "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
-        ],
-        AiProviderKind::OllamaLocal => vec!["llama3.2", "qwen2.5:3b", "mistral"],
-        AiProviderKind::LmStudioLocal => vec!["local-model"],
-    }
-}
-
 pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
+    // Keep WebView2's Chromium footprint whisper-light on Windows (caps V8 heap & disables unused services)
+    // --disable-gpu: on HiDPI the GPU process alone holds ~500 MB of surfaces while repainting; software
+    // rendering needs ~30 MB and measured no extra CPU while recording.
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--disable-extensions --disable-background-networking --disable-component-update --disable-sync --disable-default-apps --js-flags=--max-old-space-size=128 --renderer-process-limit=1 --disable-gpu",
+        );
+    }
+
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
 
@@ -430,7 +721,15 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
         .with_title(format!("{} — {}", APP_NAME, APP_TAGLINE))
         .with_transparent(true)
         .with_decorations(false)
+        .with_visible(false) // shown once it has been placed
         .with_resizable(true);
+
+    #[cfg(target_os = "windows")]
+    {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        // Windows backs a newly shown window with an opaque white sheet, which hid the glass.
+        wb = wb.with_no_redirection_bitmap(true);
+    }
 
     if let Some(icon) = build_tao_window_icon() {
         wb = wb.with_window_icon(Some(icon));
@@ -438,25 +737,32 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
 
     if launch_mini {
         wb = wb
-            .with_inner_size(LogicalSize::new(276.0, 44.0))
-            .with_min_inner_size(LogicalSize::new(276.0, 44.0))
-            .with_max_inner_size(LogicalSize::new(276.0, 44.0))
-            .with_resizable(false)
+            .with_inner_size(PILL_SIZE)
+            .with_min_inner_size(PILL_SIZE)
+            .with_max_inner_size(PILL_SIZE)
             .with_always_on_top(true);
     } else {
         wb = wb
-            .with_inner_size(LogicalSize::new(1240.0, 800.0))
             .with_min_inner_size(LogicalSize::new(900.0, 600.0));
     }
 
     let window = wb.build(&event_loop)?;
+    // A second launch (Start menu, desktop icon) asks this instance to open its window.
+    {
+        let show_proxy = proxy.clone();
+        crate::startup::on_second_launch(move || {
+            let _ = show_proxy.send_event(UserEvent::Tray(TrayCommand::ShowFullDashboard));
+        });
+    }
     if launch_mini {
         position_nano_pill(&window, true);
+    } else {
+        center_dashboard(&window, true);
     }
     apply_window_glass(
         &window,
         if launch_mini {
-            GlassStyle::PopoverAcrylic
+            GlassStyle::FrostedGlass
         } else {
             GlassStyle::DashboardMica
         },
@@ -465,9 +771,10 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
 
     // System tray wired straight into the tao EventLoopProxy (instant wakeup, zero polling!)
     let tray_proxy = proxy.clone();
-    let _tray = WaffleTray::init(move |cmd| {
+    let tray = WaffleTray::init(move |cmd| {
         let _ = tray_proxy.send_event(UserEvent::Tray(cmd));
     });
+    let mut tray_language = String::new();
 
     // Background WASAPI mic-session auto-detect & auto-stop thread
     {
@@ -522,6 +829,8 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
         });
     }
 
+    spawn_probe(&state, &proxy);
+
     let ipc_proxy = proxy.clone();
     let webview = WebViewBuilder::new()
         .with_transparent(true)
@@ -533,6 +842,13 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
+        if let Some(tray) = &tray {
+            let language = &state.lock().unwrap().config.ui_language;
+            if *language != tray_language {
+                tray.set_language(language);
+                tray_language.clone_from(language);
+            }
+        }
 
         match event {
             Event::WindowEvent {
@@ -541,15 +857,25 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
             } => {
                 let minimize_tray = {
                     let s = state.lock().unwrap();
-                    s.config.minimize_to_tray_on_close && !s.allow_exit && _tray.is_some()
+                    s.config.minimize_to_tray_on_close && !s.allow_exit && tray.is_some()
                 };
                 if minimize_tray {
                     window.set_visible(false);
+                    set_webview_idle(&webview, true);
                 } else {
                     stop_recording_core(&state);
                     *control_flow = ControlFlow::Exit;
                 }
             }
+            // Every way back from the tray (tray menu, call popup, second launch) focuses or shows the window.
+            Event::WindowEvent {
+                event: WindowEvent::Focused(true),
+                ..
+            } => set_webview_idle(&webview, false),
+            Event::WindowEvent {
+                event: WindowEvent::Resized(_),
+                ..
+            } if state.lock().unwrap().window_mode == "mini" => refit_bar(&window),
             Event::UserEvent(user_ev) => match user_ev {
                 UserEvent::EvalJs(script) => {
                     let _ = webview.evaluate_script(&script);
@@ -559,6 +885,7 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                 }
                 UserEvent::Tray(cmd) => {
                     handle_tray_command(cmd, &window, &state, &proxy, control_flow);
+                    set_webview_idle(&webview, !window.is_visible());
                     push_state(&webview, &state);
                 }
                 UserEvent::CallDetected(det) => {
@@ -578,6 +905,7 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                     }
                     if should_pop {
                         switch_window_mode(&window, &state, "mini", false);
+                        set_webview_idle(&webview, false);
                         if should_auto_start {
                             start_recording_core(&state, &proxy);
                         }
@@ -667,12 +995,24 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                             );
                             let _ = webview.evaluate_script(&js);
                         }
+                        PipelineEvent::FinalSegment(seg) => {
+                            let is_visible = {
+                                let s = state.lock().unwrap();
+                                let tid = s.recording_meeting_id.as_deref();
+                                tid.is_none() || tid == s.selected_meeting_id.as_deref()
+                            };
+                            apply_pipeline_event(&state, PipelineEvent::FinalSegment(seg));
+                            if is_visible {
+                                push_state(&webview, &state);
+                            }
+                        }
                         other => {
                             apply_pipeline_event(&state, other);
                             push_state(&webview, &state);
                         }
                     }
                 }
+                UserEvent::JobEv(job, ev) => handle_job_event(&webview, &state, &proxy, &job, ev),
                 UserEvent::PluginDl(upd) => {
                     {
                         let mut s = state.lock().unwrap();
@@ -683,8 +1023,15 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                                 total_bytes,
                                 stage,
                             } => {
+                                // Only the bar moves: a full render each time would close menus and drop typed text.
+                                let js = format!(
+                                    "window.__waffleProgress && window.__waffleProgress({});",
+                                    json!([plugin_id, downloaded_bytes, total_bytes, stage])
+                                );
                                 s.plugin_progress
                                     .insert(plugin_id, (downloaded_bytes, total_bytes, stage));
+                                let _ = webview.evaluate_script(&js);
+                                return;
                             }
                             DownloadUpdate::Finished { plugin_id, message } => {
                                 s.plugin_progress.remove(&plugin_id);
@@ -693,7 +1040,12 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                             }
                             DownloadUpdate::Failed { plugin_id, error } => {
                                 s.plugin_progress.remove(&plugin_id);
-                                s.last_error = Some(format!("Plugin '{}' failed: {}", plugin_id, error));
+                                let name = s.plugin_specs.iter().find(|p| p.id == plugin_id).map_or("", |p| p.name);
+                                let name = name.split(" (").next().unwrap_or(name);
+                                s.last_error = Some(format!(
+                                    "{} could not be downloaded. Check your internet connection and try again. ({})",
+                                    name, error
+                                ));
                             }
                         }
                     }
@@ -714,18 +1066,55 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                     }
                     push_state(&webview, &state);
                 }
-                UserEvent::OpenRouterModels(res) => {
+                UserEvent::HubModels(res) => {
                     {
                         let mut s = state.lock().unwrap();
-                        s.openrouter_loading = false;
+                        s.hub_loading = false;
                         match res {
-                            Ok(models) => {
-                                let n = models.len();
-                                s.openrouter_models = models;
-                                s.status_line = format!("Loaded {} live OpenRouter models.", n);
-                            }
-                            Err(e) => s.last_error = Some(format!("OpenRouter models error: {}", e)),
+                            Ok(models) => s.hub_models = models,
+                            Err(e) => s.last_error = Some(format!("Hugging Face could not be reached. ({e})")),
                         }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::HubFiles(repo, res) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        match res {
+                            Ok(files) => {
+                                s.hub_files.insert(repo, files);
+                            }
+                            Err(e) => s.last_error = Some(format!("Hugging Face could not be reached. ({e})")),
+                        }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::SpeechTested(id, res) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        s.speech_testing = None;
+                        match res {
+                            Ok(test) => {
+                                s.speech_tests.insert(id, test);
+                                crate::speech_models::save_tests(&s.speech_tests);
+                            }
+                            Err(e) => s.last_error = Some(format!("The model could not be tested: {e}")),
+                        }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::AiModels(provider, res) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        // The person may have changed provider while this one was answering.
+                        if s.ai_models.provider != Some(provider) {
+                            return;
+                        }
+                        let (models, error) = match res {
+                            Ok(models) => (models, String::new()),
+                            Err(e) => (Vec::new(), e),
+                        };
+                        s.ai_models = AiModels { provider: Some(provider), loading: false, models, error };
                     }
                     push_state(&webview, &state);
                 }
@@ -753,26 +1142,104 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                                     if let Some(mid) = &done.meeting_id {
                                         if let Some(m) = s.meeting_by_id_mut(mid) {
                                             m.ai_summary = done.output_markdown.clone();
-                                            m.ai_summary_provider = done.provider_label.clone();
+                                            m.ai_summary_provider = done.model.clone();
                                             let _ = save_meeting(m);
                                         }
                                     }
                                     s.status_line = format!(
-                                        "Summary ready ({:.1}s · +{} memories)",
+                                        "Summary ready ({:.1}s). Added to memory: {}",
                                         done.latency_ms as f64 / 1000.0,
                                         added
                                     );
                                 } else {
-                                    s.ask_answer = done.output_markdown;
-                                    s.ask_meta = format!(
-                                        "{} · {:.1}s",
-                                        done.provider_label,
-                                        done.latency_ms as f64 / 1000.0
-                                    );
-                                    s.status_line = s.ask_meta.clone();
+                                    let meta =
+                                        format!("{} · {:.1}s", done.model, done.latency_ms as f64 / 1000.0);
+                                    s.status_line = meta.clone();
+                                    // Gone if the person started a new conversation meanwhile.
+                                    if let Some(e) = s.chat.last_mut().filter(|e| e.is_waiting()) {
+                                        e.answer_html = crate::markdown::to_html(&done.output_markdown);
+                                        e.answer = done.output_markdown;
+                                        e.meta = meta;
+                                    }
                                 }
                             }
-                            Err(e) => s.last_error = Some(format!("AI error: {}", e)),
+                            Err(e) => {
+                                s.status_line = "The AI could not answer.".into();
+                                match s.chat.last_mut().filter(|c| c.is_waiting()) {
+                                    Some(asked) => asked.error = e,
+                                    None => s.last_error = Some(format!("AI error: {}", e)),
+                                }
+                            }
+                        }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::Probed(devices, providers) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        s.devices = devices;
+                        s.connected_providers = providers;
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::Checked(what, seq, res) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        let Some(check) = s.checks.get_mut(what).filter(|c| c.seq == seq) else {
+                            return;
+                        };
+                        match res {
+                            Ok(()) => check.state = "ok",
+                            Err(e) => {
+                                check.state = "failed";
+                                check.message = e;
+                            }
+                        }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::LiveSpeakers(id, channel, voices) => {
+                    apply_live_speakers(&state, &id, channel, &voices);
+                    recognise_voices(&state, &proxy, &id);
+                    push_state(&webview, &state);
+                }
+                UserEvent::LiveFinished(id) => {
+                    settle_speakers(&state, &id);
+                    recognise_voices(&state, &proxy, &id);
+                    name_meeting(&state, &proxy, &id, false);
+                }
+                UserEvent::VoicesHeard(id, res) => {
+                    suggest_names(&state, &id, res);
+                    recognise_voices(&state, &proxy, &id); // someone may have spoken more meanwhile
+                    push_state(&webview, &state);
+                }
+                UserEvent::VoiceLearned(name, res) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        match res.and_then(|print| s.people.learn(&name, print).map_err(|e| e.to_string())) {
+                            Ok(()) => s.status_line = format!("Waffle will recognise {name}."),
+                            Err(e) => s.last_error = Some(e),
+                        }
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::MeetingNamed(id, by_user, res) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        match res {
+                            Ok(title) => {
+                                // The user may have typed a title while the model was thinking.
+                                if let Some(m) = s
+                                    .meeting_by_id_mut(&id)
+                                    .filter(|m| by_user || m.has_placeholder_title())
+                                {
+                                    m.title = title;
+                                    let _ = save_meeting(m);
+                                    s.status_line = "Meeting named from its transcript.".into();
+                                }
+                            }
+                            Err(e) if by_user => s.last_error = Some(format!("Could not name the meeting: {}", e)),
+                            Err(e) => s.status_line = format!("Could not auto-name the meeting: {}", e),
                         }
                     }
                     push_state(&webview, &state);
@@ -824,6 +1291,37 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
     });
 }
 
+/// Let WebView2 swap out and drop caches while the window is hidden in the tray.
+fn set_webview_idle(webview: &wry::WebView, idle: bool) {
+    let _ = webview.set_memory_usage_level(if idle {
+        MemoryUsageLevel::Low
+    } else {
+        MemoryUsageLevel::Normal
+    });
+}
+
+/// Look for audio devices and AI plans. Takes about a second, so it must not hold up the window.
+fn spawn_probe(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<UserEvent>) {
+    let config = state.lock().unwrap().config.clone();
+    let proxy = proxy.clone();
+    std::thread::spawn(move || {
+        let found = UserEvent::Probed(list_audio_devices(), probe_connected_providers(&config));
+        let _ = proxy.send_event(found);
+    });
+}
+
+fn copy_and_report(window: &Window, webview: &wry::WebView, text: &str) {
+    #[cfg(target_os = "windows")]
+    let owner = tao::platform::windows::WindowExtWindows::hwnd(window);
+    #[cfg(not(target_os = "windows"))]
+    let owner = 0;
+    let message = match crate::clipboard::copy_text(owner, text) {
+        Ok(()) => "Copied".to_string(),
+        Err(e) => format!("Could not copy: {e}"),
+    };
+    let _ = webview.evaluate_script(&format!("window.__waffleToast && window.__waffleToast({});", json!(message)));
+}
+
 fn push_state(webview: &wry::WebView, state: &Arc<Mutex<CoreState>>) {
     let payload = {
         let s = state.lock().unwrap();
@@ -835,8 +1333,8 @@ fn push_state(webview: &wry::WebView, state: &Arc<Mutex<CoreState>>) {
 
 fn position_nano_pill(window: &Window, steal_focus: bool) {
     let scale = window.scale_factor();
-    let phys_w = (276.0 * scale).round() as i32;
-    let phys_h = (44.0 * scale).round() as i32;
+    let phys_w = (PILL_SIZE.width * scale).round() as i32;
+    let phys_h = (PILL_SIZE.height * scale).round() as i32;
     let (x, y) = if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
         let sz = mon.size();
         let pos = mon.position();
@@ -850,52 +1348,60 @@ fn position_nano_pill(window: &Window, steal_focus: bool) {
     set_window_rect_win32(window, x, y, phys_w, phys_h, true, steal_focus);
 }
 
+/// Show the main window centred on its monitor, shrunk to fit small screens.
+fn center_dashboard(window: &Window, steal_focus: bool) {
+    let scale = window.scale_factor();
+    let px = |logical: f64| (logical * scale).round() as i32;
+    let (mut w, mut h) = (px(1240.0), px(800.0));
+    let (mut x, mut y) = (px(40.0), px(40.0));
+    if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
+        let taskbar = px(48.0);
+        let (mw, mh) = (mon.size().width as i32, mon.size().height as i32 - taskbar);
+        w = w.min(mw - px(32.0));
+        h = h.min(mh - px(32.0));
+        x = mon.position().x + (mw - w) / 2;
+        y = mon.position().y + (mh - h) / 2;
+    }
+    set_window_rect_win32(window, x, y, w, h, false, steal_focus);
+}
+
 fn switch_window_mode(
     window: &Window,
     state: &Arc<Mutex<CoreState>>,
     mode: &str,
     steal_focus: bool,
 ) {
-    let dark = {
+    let (dark, already) = {
         let mut s = state.lock().unwrap();
+        let already = s.window_mode == mode;
         s.window_mode = mode.to_string();
-        if mode == "mini" {
-            s.is_maximized = false;
-        }
-        s.config.dark_mode
+        (s.config.dark_mode, already)
     };
 
     window.set_visible(true);
     window.set_minimized(false);
 
+    // Already in this size: bring it back where the user left it.
+    if already {
+        if steal_focus {
+            window.set_focus();
+        }
+        return;
+    }
+
     if mode == "mini" {
         window.set_maximized(false);
-        window.set_resizable(false);
         window.set_always_on_top(true);
-        window.set_min_inner_size(Some(LogicalSize::new(276.0, 44.0)));
-        window.set_max_inner_size(Some(LogicalSize::new(276.0, 44.0)));
-        window.set_inner_size(LogicalSize::new(276.0, 44.0));
+        window.set_min_inner_size(Some(PILL_SIZE));
+        window.set_max_inner_size(Some(PILL_SIZE));
+        window.set_inner_size(PILL_SIZE);
         position_nano_pill(window, steal_focus);
-        apply_window_glass(window, GlassStyle::PopoverAcrylic, dark);
+        apply_window_glass(window, GlassStyle::FrostedGlass, dark);
     } else {
         window.set_always_on_top(false);
-        window.set_resizable(true);
         window.set_max_inner_size::<LogicalSize<f64>>(None);
         window.set_min_inner_size(Some(LogicalSize::new(900.0, 600.0)));
-        let scale = window.scale_factor();
-        let phys_w = (1220.0 * scale).round() as i32;
-        let phys_h = (780.0 * scale).round() as i32;
-        let (x, y) = if let Some(mon) = window.current_monitor().or_else(|| window.primary_monitor()) {
-            let sz = mon.size();
-            let pos = mon.position();
-            let cx = pos.x + ((sz.width as i32 - phys_w) / 2).max(20);
-            let cy = pos.y + ((sz.height as i32 - phys_h) / 2).max(20);
-            (cx, cy)
-        } else {
-            (80, 60)
-        };
-        window.set_inner_size(LogicalSize::new(1220.0, 780.0));
-        set_window_rect_win32(window, x, y, phys_w, phys_h, false, steal_focus);
+        center_dashboard(window, steal_focus);
         apply_window_glass(window, GlassStyle::DashboardMica, dark);
     }
 
@@ -912,6 +1418,10 @@ fn handle_tray_command(
     control_flow: &mut ControlFlow,
 ) {
     match cmd {
+        TrayCommand::Show => {
+            let mode = state.lock().unwrap().window_mode.clone();
+            switch_window_mode(window, state, &mode, true)
+        }
         TrayCommand::ShowMiniPopup => switch_window_mode(window, state, "mini", true),
         TrayCommand::ShowFullDashboard => switch_window_mode(window, state, "dashboard", true),
         TrayCommand::ToggleRecording => {
@@ -932,29 +1442,71 @@ fn handle_tray_command(
     }
 }
 
+/// Ask the configured AI model for a title. Unless the user asked, only placeholder titles are replaced.
+fn name_meeting(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<UserEvent>, id: &str, by_user: bool) {
+    let mut s = state.lock().unwrap();
+    if !by_user && !s.config.auto_name_meetings {
+        return;
+    }
+    let language = s.config.ai_language.clone();
+    let Some((sys, usr)) = s
+        .meeting_by_id_mut(id)
+        .filter(|m| by_user || m.has_placeholder_title())
+        .and_then(|m| build_title_prompt(m, &language))
+    else {
+        if by_user {
+            s.last_error = Some("There isn't enough speech in this meeting to name it.".into());
+        }
+        return;
+    };
+    let mut cfg = s.config.clone();
+    cfg.share_meetings_dir_with_plan_cli = false; // a title needs only this transcript
+    if by_user {
+        s.status_line = "Naming the meeting…".into();
+    }
+    let (p, id) = (proxy.clone(), id.to_string());
+    s.rt.spawn(async move {
+        if !by_user && !is_ai_configured(&cfg) {
+            return;
+        }
+        let res = match run_ai_completion(&cfg, &sys, &usr).await {
+            Ok(done) => clean_title(&done.text).ok_or_else(|| "empty reply".to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        let _ = p.send_event(UserEvent::MeetingNamed(id, by_user, res));
+    });
+}
+
 fn start_recording_core(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<UserEvent>) {
     let mut s = state.lock().unwrap();
     if s.capture_session.is_some() {
         return;
     }
 
+    // Local models handle one phrase at a time, so a long background job would stall live text.
+    if s.config.provider == ProviderKind::LocalWhisper {
+        s.end_retranscribe(false);
+    }
+
     let active_ics = find_current_scheduled_event(&s.scheduled_events).cloned();
     let started_for_call = s.detected_banner.is_some();
+    let now = chrono::Local::now();
 
     let needs_new = s
         .selected_meeting_id
         .as_deref()
         .and_then(|id| s.meetings.iter().find(|m| m.id == id))
-        .map(|m| !m.segments.is_empty() && m.duration_ms > 0)
+        // Only reuse a blank meeting: recording into one with audio would overwrite its WAV.
+        .map(|m| !m.segments.is_empty() || m.duration_ms > 0 || m.audio_file.is_some())
         .unwrap_or(true);
 
     if needs_new {
         let title = if let Some(ev) = &active_ics {
             ev.title.clone()
         } else if let Some(d) = &s.detected_banner {
-            format!("{} — {}", d.app_name, chrono::Local::now().format("%H:%M"))
+            format!("{} — {}", d.app_name, now.format("%H:%M"))
         } else {
-            format!("Meeting {}", chrono::Local::now().format("%b %d, %H:%M"))
+            Meeting::default_title(now)
         };
         let m = Meeting::new(
             title,
@@ -981,6 +1533,7 @@ fn start_recording_core(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<Us
     let active_model = s.config.active_model().to_string();
     let local_name = s.config.local_user_name.clone();
     if let Some(m) = s.meeting_by_id_mut(&target_id) {
+        m.mark_started(now);
         m.provider_used = provider_lbl;
         m.model_used = active_model;
         m.speakers.entry("you".into()).or_insert(local_name);
@@ -995,13 +1548,18 @@ fn start_recording_core(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<Us
         if wav_path.is_some() {
             m.audio_file = Some("audio/mixed.wav".into());
         }
+        let _ = save_meeting(m);
     }
+    s.meetings.sort_by(|a, b| b.created_at.cmp(&a.created_at));
 
-    s.recording_meeting_id = Some(target_id);
+    s.recording_meeting_id = Some(target_id.clone());
     s.recording_started_for_call = started_for_call;
     s.detected_banner = None;
     s.last_error = None;
     s.interim_by_channel.clear();
+    s.shared_channels.clear();
+    s.recording_language = s.config.language.clone();
+    s.live_language = Arc::new(Mutex::new(MeetingLanguage::new(&s.config.language, &s.config.spoken_languages)));
 
     let (audio_tx, audio_rx) = mpsc::unbounded_channel::<AudioPipelineMessage>();
     let (ui_tx, mut ui_rx) = mpsc::unbounded_channel::<PipelineEvent>();
@@ -1017,12 +1575,18 @@ fn start_recording_core(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<Us
                     s.speaker_timeline.clone(),
                 ));
             }
-            spawn_live_transcriber(&s.rt, s.config.clone(), audio_rx, ui_tx);
+            spawn_live_transcriber(&s.rt, s.config.clone(), s.live_language.clone(), audio_rx, ui_tx);
             let p_fwd = proxy.clone();
             s.rt.spawn(async move {
                 while let Some(ev) = ui_rx.recv().await {
-                    let _ = p_fwd.send_event(UserEvent::PipelineEv(ev));
+                    let _ = p_fwd.send_event(match ev {
+                        PipelineEvent::Speakers(channel, voices) => {
+                            UserEvent::LiveSpeakers(target_id.clone(), channel, voices)
+                        }
+                        ev => UserEvent::PipelineEv(ev),
+                    });
                 }
+                let _ = p_fwd.send_event(UserEvent::LiveFinished(target_id));
             });
             s.capture_session = Some(session);
             s.status_line = format!(
@@ -1050,6 +1614,7 @@ fn stop_recording_core(state: &Arc<Mutex<CoreState>>) {
         if let Some(id) = rec_id {
             if let Some(m) = s.meeting_by_id_mut(&id) {
                 m.duration_ms = m.duration_ms.max(elapsed);
+                m.ended_at = Some(chrono::Local::now());
                 let _ = save_meeting(m);
             }
         }
@@ -1086,6 +1651,11 @@ fn apply_pipeline_event(state: &Arc<Mutex<CoreState>>, ev: PipelineEvent) {
             } else {
                 None
             };
+
+            // Voices are known a little after the words.
+            if uia_real.is_none() && s.shared_channels.contains(&seg.channel) {
+                seg.speaker_id = PENDING.into();
+            }
 
             if let Some(id) = target_id {
                 if let Some(real_name) = uia_real {
@@ -1146,7 +1716,229 @@ fn apply_pipeline_event(state: &Arc<Mutex<CoreState>>, ev: PipelineEvent) {
             }
         }
         PipelineEvent::StatusMessage(msg) => s.status_line = msg,
+        // Only background jobs emit these; see `handle_job_event`. Live speakers have their own event.
+        PipelineEvent::ImportProgress { .. } | PipelineEvent::ImportFinished { .. } | PipelineEvent::Speakers(..) => {}
         PipelineEvent::Error(err) => s.last_error = Some(err),
+    }
+}
+
+/// Name the speakers of the phrases heard so far in a meeting being recorded.
+fn apply_live_speakers(state: &Arc<Mutex<CoreState>>, id: &str, channel: AudioChannel, voices: &Voices) {
+    let mut s = state.lock().unwrap();
+    let local_name = s.config.local_user_name.clone();
+    let Some(m) = s.meeting_by_id_mut(id) else { return };
+    let people = assign(&mut m.segments, channel, voices);
+    for seg in m.segments.iter().filter(|x| x.channel == channel) {
+        let name = || pretty_default_speaker(&seg.speaker_id, &local_name);
+        m.speakers.entry(seg.speaker_id.clone()).or_insert_with(name);
+    }
+    let _ = save_meeting(m);
+    if people > 1 && s.recording_meeting_id.as_deref() == Some(id) && !s.shared_channels.contains(&channel) {
+        s.shared_channels.push(channel);
+    }
+}
+
+/// Where a meeting's audio is, if it was kept.
+fn meeting_audio(m: &Meeting) -> Option<std::path::PathBuf> {
+    m.audio_file.as_ref().map(|f| meeting_dir(m).join(f)).filter(|p| p.exists())
+}
+
+/// Compare the speakers of a meeting who have no name yet with the voices Waffle remembers, those
+/// who have spoken enough, and again each time they have spoken twice as much.
+fn recognise_voices(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<UserEvent>, id: &str) {
+    let mut s = state.lock().unwrap();
+    if !s.config.voice_memory || s.voices_busy || s.people.0.is_empty() {
+        return;
+    }
+    let Some(model) = crate::voiceprint::installed_model() else { return };
+    let local_name = s.config.local_user_name.clone();
+    let Some(m) = s.meetings.iter().find(|m| m.id == id) else { return };
+    let Some(wav) = meeting_audio(m) else { return };
+    let unnamed = m.speakers.iter().filter(|(sid, name)| {
+        *sid != "you" && *sid != PENDING && !m.voice_guesses.contains_key(*sid)
+            && **name == pretty_default_speaker(sid, &local_name)
+    });
+    let speakers: Vec<(String, Vec<Stretch>)> = unnamed
+        .map(|(sid, _)| (sid.clone(), stretches(&m.segments, sid)))
+        .filter(|(sid, found)| {
+            let last = s.voices_checked.get(&(id.to_string(), sid.clone())).copied().unwrap_or(0);
+            length_ms(found) >= MIN_SPEECH_MS.max(last * 2)
+        })
+        .collect();
+    if speakers.is_empty() {
+        return;
+    }
+    for (sid, found) in &speakers {
+        s.voices_checked.insert((id.to_string(), sid.clone()), length_ms(found));
+    }
+    s.voices_busy = true;
+    let (proxy, id) = (proxy.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let found = prints(&model, &wav, speakers).map_err(|e| e.to_string());
+        let _ = proxy.send_event(UserEvent::VoicesHeard(id, found));
+    });
+}
+
+/// Keep who each voice sounds like, for the user to confirm.
+fn suggest_names(state: &Arc<Mutex<CoreState>>, id: &str, found: Result<BTreeMap<String, Print>, String>) {
+    let mut s = state.lock().unwrap();
+    s.voices_busy = false;
+    let s = &mut *s;
+    let voices = match found {
+        Ok(v) => v,
+        Err(e) => {
+            s.last_error = Some(format!("Voices could not be compared: {e}"));
+            return;
+        }
+    };
+    let Some(m) = s.meetings.iter_mut().find(|m| m.id == id) else { return };
+    let guessed = s.people.0.iter().filter(|p| m.voice_guesses.values().any(|g| *g == p.id)).map(|p| p.name.as_str());
+    let present: Vec<&str> = m.speakers.values().map(String::as_str).chain(guessed).collect();
+    let guesses = s.people.suggest(&voices, &present);
+    if !guesses.is_empty() {
+        m.voice_guesses.extend(guesses);
+        let _ = save_meeting(m);
+    }
+}
+
+/// Learn the voice of a speaker of the open meeting under the name they have there.
+fn remember_voice(s: &mut CoreState, speaker_id: &str, proxy: &EventLoopProxy<UserEvent>) {
+    let Some(m) = s.selected_meeting_id.as_ref().and_then(|id| s.meetings.iter().find(|m| m.id == *id)) else { return };
+    let (Some(name), Some(model)) = (m.speakers.get(speaker_id).cloned(), crate::voiceprint::installed_model()) else { return };
+    let Some(wav) = meeting_audio(m) else {
+        s.last_error = Some("This meeting's audio is no longer kept, so the voice cannot be learned from it.".into());
+        return;
+    };
+    let found = stretches(&m.segments, speaker_id);
+    if length_ms(&found) < MIN_SPEECH_MS {
+        s.last_error = Some(format!("{name} speaks too little in this meeting to learn the voice."));
+        return;
+    }
+    let (proxy, speaker) = (proxy.clone(), speaker_id.to_string());
+    std::thread::spawn(move || {
+        let print = prints(&model, &wav, vec![(speaker.clone(), found)])
+            .and_then(|mut all| all.remove(&speaker).ok_or_else(|| anyhow::anyhow!("The audio could not be read.")));
+        let _ = proxy.send_event(UserEvent::VoiceLearned(name, print.map_err(|e| e.to_string())));
+    });
+}
+
+/// Phrases still waiting for a speaker when a recording ends, because listening for voices failed,
+/// get the usual ones.
+fn settle_speakers(state: &Arc<Mutex<CoreState>>, id: &str) {
+    let mut s = state.lock().unwrap();
+    let local_name = s.config.local_user_name.clone();
+    let Some(m) = s.meeting_by_id_mut(id) else { return };
+    if m.speakers.remove(PENDING).is_none() {
+        return;
+    }
+    for seg in m.segments.iter_mut().filter(|x| x.speaker_id == PENDING) {
+        seg.speaker_id = if seg.channel == AudioChannel::Mic { "you" } else { "speaker_1" }.into();
+        let name = || pretty_default_speaker(&seg.speaker_id, &local_name);
+        m.speakers.entry(seg.speaker_id.clone()).or_insert_with(name);
+    }
+    let _ = save_meeting(m);
+}
+
+fn should_commit_transcript(completed: bool, new_segments: usize, old_segments: usize) -> bool {
+    new_segments > 0 && (completed || old_segments == 0)
+}
+
+/// Apply an event from a background import/re-transcription. Events from a job that was cancelled
+/// or superseded are dropped, so they can never land in another meeting.
+fn handle_job_event(
+    webview: &wry::WebView,
+    state: &Arc<Mutex<CoreState>>,
+    proxy: &EventLoopProxy<UserEvent>,
+    job_id: &Arc<AtomicBool>,
+    ev: PipelineEvent,
+) {
+    let mut s = state.lock().unwrap();
+    let Some(mut job) = s.retranscribe.take() else {
+        return;
+    };
+    if !Arc::ptr_eq(&job.cancel, job_id) {
+        s.retranscribe = Some(job);
+        return;
+    }
+    let mid = job.meeting_id.clone();
+    let visible = s.selected_meeting_id.as_deref() == Some(mid.as_str());
+
+    match ev {
+        PipelineEvent::FinalSegment(seg) => {
+            let local_name = s.config.local_user_name.clone();
+            if let Some(m) = s.meeting_by_id_mut(&mid) {
+                m.duration_ms = m.duration_ms.max(seg.end_ms);
+                m.speakers
+                    .entry(seg.speaker_id.clone())
+                    .or_insert_with(|| pretty_default_speaker(&seg.speaker_id, &local_name));
+            }
+            if s.config.echo_suppression {
+                insert_with_echo_dedup(&mut job.segments, seg);
+            } else {
+                job.segments.push(seg);
+                job.segments.sort_by_key(|x| x.start_ms);
+            }
+            s.retranscribe = Some(job);
+            drop(s);
+            if visible {
+                push_state(webview, state);
+            }
+        }
+        PipelineEvent::ImportProgress {
+            progress_pct,
+            processed_ms,
+            total_ms,
+        } => {
+            job.progress_pct = progress_pct;
+            job.processed_ms = processed_ms;
+            job.total_ms = total_ms;
+            let js = format!(
+                "window.__waffleRetranscribeProgress && window.__waffleRetranscribeProgress({},{:.0},{},{},{});",
+                serde_json::to_string(&mid).unwrap_or_default(),
+                progress_pct.round(),
+                processed_ms,
+                total_ms,
+                job.segments.len()
+            );
+            s.retranscribe = Some(job);
+            drop(s);
+            let _ = webview.evaluate_script(&js);
+        }
+        PipelineEvent::ImportFinished { segments_added } => {
+            let count = job.segments.len();
+            s.retranscribe = Some(job);
+            s.end_retranscribe(segments_added > 0);
+            s.status_line = if segments_added > 0 {
+                format!("Transcription complete ({} segments).", count)
+            } else {
+                "Transcription produced no text; any previous transcript was kept.".into()
+            };
+            drop(s);
+            recognise_voices(state, proxy, &mid);
+            push_state(webview, state);
+        }
+        PipelineEvent::StatusMessage(msg) => {
+            s.status_line = msg.clone();
+            s.retranscribe = Some(job);
+            drop(s);
+            let js = format!(
+                "window.__waffleStatus && window.__waffleStatus({});",
+                serde_json::to_string(&msg).unwrap_or_default()
+            );
+            let _ = webview.evaluate_script(&js);
+        }
+        PipelineEvent::Error(err) => {
+            s.last_error = Some(err);
+            s.retranscribe = Some(job);
+            drop(s);
+            push_state(webview, state);
+        }
+        PipelineEvent::Speakers(channel, voices) => {
+            assign(&mut job.segments, channel, &voices);
+            s.retranscribe = Some(job);
+        }
+        // Live-capture telemetry; not meaningful for a background job.
+        _ => s.retranscribe = Some(job),
     }
 }
 
@@ -1176,16 +1968,20 @@ fn handle_ipc(
         }
         "minimize_window" => window.set_minimized(true),
         "toggle_maximize" => {
-            let mut s = state.lock().unwrap();
-            s.is_maximized = !s.is_maximized;
-            window.set_maximized(s.is_maximized);
-            drop(s);
-            push_state(webview, state);
+            // Ask the window itself: Windows can also restore it by dragging or snapping.
+            window.set_maximized(!window.is_maximized());
         }
-        "hide_to_tray" => window.set_visible(false),
+        "hide_to_tray" => {
+            window.set_visible(false);
+            set_webview_idle(webview, true);
+        }
         "quit_app" => {
             stop_recording_core(state);
-            state.lock().unwrap().allow_exit = true;
+            {
+                let mut s = state.lock().unwrap();
+                s.end_retranscribe(false);
+                s.allow_exit = true;
+            }
             *control_flow = ControlFlow::Exit;
         }
         "set_window_mode" => {
@@ -1207,7 +2003,7 @@ fn handle_ipc(
             apply_window_glass(
                 window,
                 if mode == "mini" {
-                    GlassStyle::PopoverAcrylic
+                    GlassStyle::FrostedGlass
                 } else {
                     GlassStyle::DashboardMica
                 },
@@ -1235,6 +2031,19 @@ fn handle_ipc(
             if let Some(sess) = &state.lock().unwrap().capture_session {
                 sess.set_paused(!sess.is_paused());
             }
+            push_state(webview, state);
+        }
+        // For this meeting only; the usual language stays as it is in Settings.
+        "set_recording_language" => {
+            if let Some(code) = req.payload.get("language").and_then(|v| v.as_str()) {
+                let mut s = state.lock().unwrap();
+                *s.live_language.lock().unwrap() = MeetingLanguage::new(code, &s.config.spoken_languages);
+                s.recording_language = code.to_string();
+            }
+            push_state(webview, state);
+        }
+        "get_voice_model" => {
+            state.lock().unwrap().get_voice_model(proxy);
             push_state(webview, state);
         }
         "stop_recording" => {
@@ -1265,7 +2074,7 @@ fn handle_ipc(
                     .and_then(|v| v.as_str())
                     .map(|t| t.to_string())
                     .unwrap_or_else(|| {
-                        format!("Meeting {}", chrono::Local::now().format("%b %d, %H:%M"))
+                        Meeting::default_title(chrono::Local::now())
                     });
                 let mut m = Meeting::new(
                     title,
@@ -1291,7 +2100,10 @@ fn handle_ipc(
         "delete_meeting" => {
             if let Some(id) = req.payload.get("id").and_then(|v| v.as_str()) {
                 let mut s = state.lock().unwrap();
-                if s.capture_session.is_none() {
+                if s.retranscribe.as_ref().is_some_and(|j| j.meeting_id == id) {
+                    // Whisper still has the WAV open, so Windows would refuse to delete the folder.
+                    s.last_error = Some("Stop this meeting's transcription before deleting it.".into());
+                } else if s.capture_session.is_none() {
                     if let Some(pos) = s.meetings.iter().position(|m| m.id == id) {
                         let removed = s.meetings.remove(pos);
                         let _ = delete_meeting(&removed);
@@ -1333,6 +2145,7 @@ fn handle_ipc(
                     let mut s = state.lock().unwrap();
                     if let Some(m) = s.selected_meeting_mut() {
                         m.speakers.insert(sid.to_string(), trimmed.to_string());
+                        m.voice_guesses.remove(sid);
                         let _ = save_meeting(m);
                     }
                 }
@@ -1364,28 +2177,36 @@ fn handle_ipc(
                     .and_then(|x| x.to_str())
                     .unwrap_or("Imported Audio")
                     .to_string();
-                let m = Meeting::new(
+                let mut m = Meeting::new(
                     title,
                     s.config.provider.short_label(),
                     s.config.active_model(),
                     &s.config.local_user_name,
                 );
+                // A recorder last writes the file when the recording ends.
+                if let Ok(modified) = std::fs::metadata(&path).and_then(|f| f.modified()) {
+                    let ended = chrono::DateTime::<chrono::Local>::from(modified);
+                    m.duration_ms = crate::audio::codec::wav_duration_ms(&path);
+                    m.created_at = ended - chrono::Duration::milliseconds(m.duration_ms as i64);
+                    m.ended_at = Some(ended);
+                }
                 let id = m.id.clone();
                 s.meetings.insert(0, m);
                 s.selected_meeting_id = Some(id.clone());
-                s.recording_meeting_id = Some(id);
-                let (ui_tx, mut ui_rx) = mpsc::unbounded_channel();
-                spawn_wav_file_import(&s.rt, path, s.config.clone(), ui_tx);
-                let p_fwd = proxy.clone();
-                s.rt.spawn(async move {
-                    while let Some(ev) = ui_rx.recv().await {
-                        let _ = p_fwd.send_event(UserEvent::PipelineEv(ev));
-                    }
-                });
+                s.start_retranscribe(id, 0, path, None, proxy);
+            }
+            push_state(webview, state);
+        }
+        "cancel_retranscribe" => {
+            {
+                let mut s = state.lock().unwrap();
+                s.end_retranscribe(false);
+                s.status_line = "Transcription stopped.".into();
             }
             push_state(webview, state);
         }
         "retranscribe_saved_audio" => {
+            let language = req.payload.get("language").and_then(|v| v.as_str()).map(String::from);
             let mut s = state.lock().unwrap();
             if s.capture_session.is_some() {
                 s.last_error = Some("Stop active recording first.".into());
@@ -1397,25 +2218,16 @@ fn handle_ipc(
                 .selected_meeting_id
                 .as_deref()
                 .and_then(|id| s.meetings.iter().find(|m| m.id == id))
-                .map(|m| (m.id.clone(), meeting_dir(m).join("audio").join("mixed.wav")));
-            if let Some((mid, wav_path)) = target {
+                .map(|m| (m.id.clone(), m.duration_ms, meeting_dir(m).join("audio").join("mixed.wav")));
+            if let Some((mid, dur_ms, wav_path)) = target {
                 if wav_path.exists() {
-                    let prov_lbl = s.config.provider.short_label().to_string();
-                    let mod_lbl = s.config.active_model().to_string();
-                    if let Some(m) = s.meeting_by_id_mut(&mid) {
-                        m.segments.clear();
-                        m.provider_used = prov_lbl;
-                        m.model_used = mod_lbl;
-                    }
-                    s.recording_meeting_id = Some(mid);
-                    let (ui_tx, mut ui_rx) = mpsc::unbounded_channel();
-                    spawn_wav_file_import(&s.rt, wav_path, s.config.clone(), ui_tx);
-                    let p_fwd = proxy.clone();
-                    s.rt.spawn(async move {
-                        while let Some(ev) = ui_rx.recv().await {
-                            let _ = p_fwd.send_event(UserEvent::PipelineEv(ev));
-                        }
-                    });
+                    s.last_error = None;
+                    s.status_line = format!(
+                        "Re-transcribing with {} ({})...",
+                        s.config.provider.short_label(),
+                        s.config.active_model()
+                    );
+                    s.start_retranscribe(mid, dur_ms, wav_path, language, proxy);
                 } else {
                     s.last_error = Some("No saved audio/mixed.wav found for this meeting.".into());
                 }
@@ -1423,14 +2235,24 @@ fn handle_ipc(
             drop(s);
             push_state(webview, state);
         }
+        "sense_backdrop" => {
+            if let Some(level) = brightness_behind(window) {
+                let _ = webview.evaluate_script(&format!("window.__waffleBackdrop({level})"));
+            }
+        }
         "save_config" => {
             if let Ok(new_cfg) = serde_json::from_value::<AppConfig>(req.payload.clone()) {
                 let mut s = state.lock().unwrap();
                 let dark_changed = s.config.dark_mode != new_cfg.dark_mode;
+                let retention_changed = s.config.wav_retention_days != new_cfg.wav_retention_days;
                 s.auto_detect_enabled
                     .store(new_cfg.auto_detect_meetings, Ordering::Relaxed);
                 s.config = new_cfg;
                 let _ = save_config(&s.config);
+                if retention_changed {
+                    let days = s.config.wav_retention_days;
+                    let _ = crate::storage::prune_expired_audio(&mut s.meetings, days);
+                }
                 s.status_line = "Settings saved".into();
                 let mode = s.window_mode.clone();
                 let dark = s.config.dark_mode;
@@ -1439,7 +2261,7 @@ fn handle_ipc(
                     apply_window_glass(
                         window,
                         if mode == "mini" {
-                            GlassStyle::PopoverAcrylic
+                            GlassStyle::FrostedGlass
                         } else {
                             GlassStyle::DashboardMica
                         },
@@ -1450,29 +2272,56 @@ fn handle_ipc(
             push_state(webview, state);
         }
         "refresh_devices" => {
-            state.lock().unwrap().devices = list_audio_devices();
-            push_state(webview, state);
+            spawn_probe(state, proxy);
         }
-        "rescan_providers" => {
-            {
-                let mut s = state.lock().unwrap();
-                s.connected_providers = probe_connected_providers(&s.config);
-                s.status_line = "Rescanned connected subscriptions & local runtimes.".into();
+        "copy_text" => {
+            if let Some(text) = req.payload.get("text").and_then(|v| v.as_str()) {
+                copy_and_report(window, webview, text);
             }
-            push_state(webview, state);
         }
-        "fetch_openrouter_models" => {
+        "check_stt" | "check_ai" => {
             let mut s = state.lock().unwrap();
-            let key = s.config.openrouter_api_key.clone();
-            s.openrouter_loading = true;
-            s.status_line = "Fetching OpenRouter model catalog...".into();
+            let what = if req.cmd == "check_ai" { "ai" } else { "stt" };
+            s.check_seq += 1;
+            let seq = s.check_seq;
+            let mut cfg = s.config.clone();
+            cfg.share_meetings_dir_with_plan_cli = false;
+            let provider = if what == "ai" { json!(cfg.ai_provider) } else { json!(cfg.provider) };
+            s.checks.insert(what, SetupCheck { seq, provider, state: "checking", message: String::new() });
             let p = proxy.clone();
             s.rt.spawn(async move {
-                let res = fetch_openrouter_models(&key).await.map_err(|e| e.to_string());
-                let _ = p.send_event(UserEvent::OpenRouterModels(res));
+                let res = if what == "ai" {
+                    crate::ai::check_ai(&cfg).await
+                } else {
+                    crate::transcribe::check_key(&cfg).await
+                };
+                let _ = p.send_event(UserEvent::Checked(what, seq, res));
             });
             drop(s);
             push_state(webview, state);
+        }
+        "rescan_providers" => {
+            spawn_probe(state, proxy);
+        }
+        "list_ai_models" => {
+            let mut s = state.lock().unwrap();
+            let cfg = s.config.clone();
+            let provider = cfg.ai_provider;
+            s.ai_models = AiModels { provider: Some(provider), loading: true, ..Default::default() };
+            let p = proxy.clone();
+            s.rt.spawn(async move {
+                let res = list_models(&cfg).await.map_err(|e| e.to_string());
+                let _ = p.send_event(UserEvent::AiModels(provider, res));
+            });
+            drop(s);
+            push_state(webview, state);
+        }
+        "name_meeting" => {
+            let id = state.lock().unwrap().selected_meeting_id.clone();
+            if let Some(id) = id {
+                name_meeting(state, proxy, &id, true);
+                push_state(webview, state);
+            }
         }
         "generate_summary" => {
             let mut s = state.lock().unwrap();
@@ -1497,29 +2346,22 @@ fn handle_ipc(
                 s.config.default_summary_template,
                 &mem_ctx,
                 s.config.auto_extract_memory_on_summary,
+                &s.config.ai_language,
+                s.config.ai_provider,
             );
             let cfg = s.config.clone();
-            let label = format!(
-                "{} ({})",
-                cfg.ai_provider.label(),
-                if cfg.active_ai_model().is_empty() {
-                    "default".into()
-                } else {
-                    cfg.active_ai_model()
-                }
-            );
             s.ai_busy = true;
             s.last_error = None;
-            s.status_line = format!("Generating summary via {}...", label);
+            s.status_line = format!("Writing the summary with {}…", s.ai_model_name());
             let p = proxy.clone();
             s.rt.spawn(async move {
                 let res = run_ai_completion(&cfg, &sys, &usr)
                     .await
-                    .map(|(raw, lat)| AiDone {
-                        output_markdown: strip_memory_tags_for_display(&raw),
-                        extracted_raw: raw,
-                        provider_label: label,
-                        latency_ms: lat,
+                    .map(|done| AiDone {
+                        output_markdown: strip_memory_tags_for_display(&done.text),
+                        extracted_raw: done.text,
+                        model: done.model,
+                        latency_ms: done.latency_ms,
                         meeting_id: Some(meeting.id),
                         meeting_title: Some(meeting.title),
                         is_summary: true,
@@ -1538,11 +2380,8 @@ fn handle_ipc(
                 .unwrap_or("")
                 .trim()
                 .to_string();
-            let all_meetings = req
-                .payload
-                .get("all_meetings")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(false);
+            let attached: Vec<String> =
+                req.payload.get("meetings").and_then(|v| serde_json::from_value(v.clone()).ok()).unwrap_or_default();
             if question.is_empty() {
                 return;
             }
@@ -1550,31 +2389,33 @@ fn handle_ipc(
             if s.ai_busy {
                 return;
             }
-            let current = s
-                .selected_meeting_id
-                .as_deref()
-                .and_then(|id| s.meetings.iter().find(|m| m.id == id));
-            let (sys, usr) = build_ask_prompt(
+            // Asking again after an error replaces the failed attempt.
+            s.chat.retain(|e| e.error.is_empty());
+            let memory = s.config.use_memory_in_ai.then_some(&s.memory_vault);
+            let (sys, usr, sources) = crate::ask::build_prompt(
                 &question,
-                current,
+                &attached,
+                &s.chat,
                 &s.meetings,
-                &s.memory_vault,
-                all_meetings,
+                memory,
+                &s.config.ai_language,
+                s.config.ai_provider,
             );
-            let cfg = s.config.clone();
-            let label = cfg.ai_provider.label().to_string();
+            s.chat.push(Exchange { question, attached, sources, ..Default::default() });
+            let mut cfg = s.config.clone();
+            cfg.share_meetings_dir_with_plan_cli = false; // the prompt already has what the search found
             s.ai_busy = true;
             s.last_error = None;
-            s.status_line = format!("Asking {}...", label);
+            s.status_line = format!("Asking {}…", s.ai_model_name());
             let p = proxy.clone();
             s.rt.spawn(async move {
                 let res = run_ai_completion(&cfg, &sys, &usr)
                     .await
-                    .map(|(raw, lat)| AiDone {
-                        output_markdown: raw.clone(),
-                        extracted_raw: raw,
-                        provider_label: label,
-                        latency_ms: lat,
+                    .map(|done| AiDone {
+                        output_markdown: done.text,
+                        extracted_raw: String::new(),
+                        model: done.model,
+                        latency_ms: done.latency_ms,
                         meeting_id: None,
                         meeting_title: None,
                         is_summary: false,
@@ -1583,6 +2424,10 @@ fn handle_ipc(
                 let _ = p.send_event(UserEvent::AiFinished(res));
             });
             drop(s);
+            push_state(webview, state);
+        }
+        "clear_chat" => {
+            state.lock().unwrap().chat.clear();
             push_state(webview, state);
         }
         "add_memory" => {
@@ -1626,6 +2471,45 @@ fn handle_ipc(
             }
             push_state(webview, state);
         }
+        "remember_voice" => {
+            if let Some(sid) = req.payload.get("speaker_id").and_then(|v| v.as_str()) {
+                remember_voice(&mut state.lock().unwrap(), sid, proxy);
+            }
+            push_state(webview, state);
+        }
+        "answer_voice" => {
+            if let Some(sid) = req.payload.get("speaker_id").and_then(|v| v.as_str()) {
+                let mut s = state.lock().unwrap();
+                let s = &mut *s;
+                let open = s.selected_meeting_id.clone();
+                if let Some(m) = s.meetings.iter_mut().find(|m| Some(&m.id) == open.as_ref()) {
+                    let guess = m.voice_guesses.remove(sid);
+                    let person = s.people.0.iter().find(|p| Some(&p.id) == guess.as_ref());
+                    let yes = req.payload.get("yes").and_then(|v| v.as_bool()).unwrap_or(false);
+                    if let Some(p) = person.filter(|_| yes) {
+                        m.speakers.insert(sid.to_string(), p.name.clone());
+                    }
+                    let _ = save_meeting(m);
+                    if yes {
+                        remember_voice(s, sid, proxy); // each confirmed meeting makes the print better
+                    } else if let Some(id) = open {
+                        s.voices_checked.insert((id, sid.to_string()), u64::MAX / 2); // do not ask again
+                    }
+                }
+            }
+            push_state(webview, state);
+        }
+        "forget_voice" => {
+            {
+                let mut s = state.lock().unwrap();
+                let id = req.payload.get("id").and_then(|v| v.as_str());
+                s.people.0.retain(|p| id.is_some_and(|id| p.id != id)); // without an id, everyone
+                if let Err(e) = s.people.save() {
+                    s.last_error = Some(format!("The voice could not be deleted: {e}"));
+                }
+            }
+            push_state(webview, state);
+        }
         "delete_memory" => {
             if let Some(id) = req.payload.get("id").and_then(|v| v.as_str()) {
                 let mut s = state.lock().unwrap();
@@ -1636,26 +2520,7 @@ fn handle_ipc(
         }
         "download_plugin" => {
             if let Some(pid) = req.payload.get("id").and_then(|v| v.as_str()) {
-                let mut s = state.lock().unwrap();
-                if let Some(spec) = s.plugin_specs.iter().find(|p| p.id == pid).cloned() {
-                    s.plugin_progress
-                        .insert(pid.to_string(), (0, None, "Starting download...".into()));
-                    let (tx, rx) = std::sync::mpsc::channel();
-                    spawn_plugin_download(&s.rt, spec, tx);
-                    let p_fwd = proxy.clone();
-                    std::thread::spawn(move || {
-                        while let Ok(u) = rx.recv() {
-                            let done = matches!(
-                                u,
-                                DownloadUpdate::Finished { .. } | DownloadUpdate::Failed { .. }
-                            );
-                            let _ = p_fwd.send_event(UserEvent::PluginDl(u));
-                            if done {
-                                break;
-                            }
-                        }
-                    });
-                }
+                state.lock().unwrap().start_download(pid, proxy);
             }
             push_state(webview, state);
         }
@@ -1663,8 +2528,17 @@ fn handle_ipc(
             if let Some(pid) = req.payload.get("id").and_then(|v| v.as_str()) {
                 let mut s = state.lock().unwrap();
                 if let Some(spec) = s.plugin_specs.iter().find(|p| p.id == pid).cloned() {
-                    let _ = delete_plugin(&spec);
-                    s.status_line = format!("Removed {}", spec.name);
+                    match delete_plugin(&spec) {
+                        Ok(()) => {
+                            s.status_line = format!("Removed {}", spec.name);
+                            s.speech_tests.remove(pid);
+                            crate::speech_models::save_tests(&s.speech_tests);
+                            if pid.starts_with("hub:") {
+                                s.plugin_specs.retain(|p| p.id != pid);
+                            }
+                        }
+                        Err(e) => s.last_error = Some(format!("{} could not be removed: {}", spec.name, e)),
+                    }
                 }
             }
             push_state(webview, state);
@@ -1679,12 +2553,7 @@ fn handle_ipc(
                         .unwrap_or("")
                         .to_string();
                     match spec.category {
-                        crate::plugins::PluginCategory::LocalSpeechModel => {
-                            s.config.provider = ProviderKind::LocalWhisper;
-                            s.config.model = fname;
-                            let _ = save_config(&s.config);
-                            s.status_line = format!("Switched transcription to {}", spec.name);
-                        }
+                        crate::plugins::PluginCategory::LocalSpeechModel => s.use_speech_model(pid, proxy),
                         crate::plugins::PluginCategory::LocalLlmModel => {
                             s.config.ai_provider = AiProviderKind::LocalLlamaCpp;
                             s.config.ai_model = fname;
@@ -1739,10 +2608,6 @@ fn handle_ipc(
         }
         "run_benchmark" => {
             let report = run_pipeline_benchmark();
-            let _ = std::fs::write(
-                app_data_dir().join("BENCHMARKS.md"),
-                render_benchmark_markdown(&report),
-            );
             {
                 let mut s = state.lock().unwrap();
                 s.status_line = format!(
@@ -1833,42 +2698,101 @@ fn handle_ipc(
         "open_data_folder" => {
             open_in_explorer(&app_data_dir());
         }
-        "quick_setup_offline_whisper" => {
+        // The recommended model for the person's languages, unless the page names another one.
+        "setup_speech" => {
             let mut s = state.lock().unwrap();
-            s.config.provider = ProviderKind::LocalWhisper;
-            s.config.model = "ggml-base.en.bin".into();
-            let _ = save_config(&s.config);
-
-            let mut queued = 0usize;
-            for pid in ["whisper-cpp-engine", "whisper-base-en"] {
-                if let Some(spec) = s.plugin_specs.iter().find(|p| p.id == pid).cloned() {
-                    if !is_plugin_installed(&spec) && !s.plugin_progress.contains_key(pid) {
-                        queued += 1;
-                        s.plugin_progress
-                            .insert(pid.to_string(), (0, None, "Starting download...".into()));
-                        let (tx, rx) = std::sync::mpsc::channel();
-                        spawn_plugin_download(&s.rt, spec, tx);
-                        let p_fwd = proxy.clone();
-                        std::thread::spawn(move || {
-                            while let Ok(u) = rx.recv() {
-                                let done = matches!(
-                                    u,
-                                    DownloadUpdate::Finished { .. } | DownloadUpdate::Failed { .. }
-                                );
-                                let _ = p_fwd.send_event(UserEvent::PluginDl(u));
-                                if done {
-                                    break;
-                                }
-                            }
-                        });
+            let recommended = crate::speech_models::recommended(&s.config.spoken_languages).id;
+            let id = req.payload.get("model_id").and_then(|v| v.as_str()).unwrap_or(recommended);
+            // One language is told to the model; with several it listens for which one is spoken.
+            s.config.language = match s.config.spoken_languages.as_slice() {
+                [only] => only.clone(),
+                _ => "auto".into(),
+            };
+            s.use_speech_model(id, proxy);
+            drop(s);
+            push_state(webview, state);
+        }
+        "search_hub" => {
+            let query = req.payload.get("query").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let newest = req.payload.get("newest").and_then(|v| v.as_bool()).unwrap_or(false);
+            let mut s = state.lock().unwrap();
+            s.hub_loading = true;
+            let p = proxy.clone();
+            s.rt.spawn(async move {
+                let res = crate::speech_models::search_hub(&query, newest).await;
+                let _ = p.send_event(UserEvent::HubModels(res.map_err(|e| e.to_string())));
+            });
+            drop(s);
+            push_state(webview, state);
+        }
+        "hub_files" => {
+            if let Some(repo) = req.payload.get("repo").and_then(|v| v.as_str()).map(String::from) {
+                let p = proxy.clone();
+                state.lock().unwrap().rt.spawn(async move {
+                    let res = crate::speech_models::hub_files(&repo).await;
+                    let _ = p.send_event(UserEvent::HubFiles(repo, res.map_err(|e| e.to_string())));
+                });
+            }
+        }
+        "use_hub_model" => {
+            let field = |name: &str| req.payload.get(name).and_then(|v| v.as_str()).unwrap_or("");
+            let size = req.payload.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+            let mut s = state.lock().unwrap();
+            match crate::speech_models::hub_spec(field("repo"), field("file"), size) {
+                Ok(spec) => {
+                    // The same file may already be in the list, built in or from an earlier download.
+                    let known = s.plugin_specs.iter().find(|p| p.install_rel_path == spec.install_rel_path).map(|p| p.id);
+                    let id = known.unwrap_or(spec.id);
+                    if known.is_none() {
+                        s.plugin_specs.push(spec);
                     }
+                    s.use_speech_model(id, proxy);
+                }
+                Err(e) => s.last_error = Some(e.to_string()),
+            }
+            drop(s);
+            push_state(webview, state);
+        }
+        "open_hub_page" => {
+            if let Some(repo) = req.payload.get("repo").and_then(|v| v.as_str()) {
+                if crate::speech_models::hub_spec(repo, "x.gguf", 0).is_ok() {
+                    open_in_explorer(std::path::Path::new(&format!("https://huggingface.co/{repo}")));
                 }
             }
-            s.status_line = if queued > 0 {
-                "Downloading free offline Whisper engine + model (~153 MB)...".into()
+        }
+        "test_speech_model" => {
+            let mut s = state.lock().unwrap();
+            let target = req
+                .payload
+                .get("id")
+                .and_then(|v| v.as_str())
+                .and_then(|id| s.plugin_specs.iter().find(|p| p.id == id))
+                .and_then(|p| Some((p.id.to_string(), p.install_rel_path.rsplit('/').next()?.to_string())));
+            if s.capture_session.is_some() {
+                s.last_error = Some("Stop recording before testing a model.".into());
+            } else if let (Some((id, file)), None) = (target, &s.speech_testing) {
+                s.speech_testing = Some(id.clone());
+                let (p, use_gpu) = (proxy.clone(), s.config.speech_on_gpu);
+                std::thread::spawn(move || {
+                    let res = crate::speech_models::test_model(&file, use_gpu).map_err(|e| e.to_string());
+                    let _ = p.send_event(UserEvent::SpeechTested(id, res));
+                });
+            }
+            drop(s);
+            push_state(webview, state);
+        }
+        // Leave an English-only model for one that knows the person's languages.
+        "switch_multilingual_stt" => {
+            let mut s = state.lock().unwrap();
+            s.config.language = "auto".into();
+            if s.config.provider == ProviderKind::LocalWhisper {
+                let id = crate::speech_models::recommended(&s.config.spoken_languages).id;
+                s.use_speech_model(id, proxy);
             } else {
-                "Offline Local Whisper is ready — click Record!".into()
-            };
+                s.config.model = s.config.provider.default_model().to_string();
+                let _ = save_config(&s.config);
+                s.status_line = format!("Switched to {} (Auto-detect).", s.config.model);
+            }
             drop(s);
             push_state(webview, state);
         }
@@ -1877,14 +2801,8 @@ fn handle_ipc(
             if let Some(id) = s.selected_meeting_id.as_deref() {
                 if let Some(m) = s.meetings.iter().find(|m| m.id == id) {
                     let md = render_meeting_markdown(m);
-                    let raw = render_raw_transcript(m, true);
                     let _ = save_meeting(m);
-                    let js = format!(
-                        "window.__waffleCopied && window.__waffleCopied({},{});",
-                        serde_json::to_string(&md).unwrap_or_default(),
-                        serde_json::to_string(&raw).unwrap_or_default()
-                    );
-                    let _ = webview.evaluate_script(&js);
+                    copy_and_report(window, webview, &md);
                 }
             }
         }
@@ -1960,7 +2878,24 @@ fn pretty_default_speaker(speaker_id: &str, local_name: &str) -> String {
         return format!("Speaker {}", num);
     }
     if let Some(num) = speaker_id.strip_prefix("room_") {
-        return format!("Room Speaker {}", num);
+        return format!("Person {}", num);
+    }
+    if speaker_id == PENDING {
+        return "Identifying…".into();
     }
     speaker_id.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_commit_transcript;
+
+    #[test]
+    fn retranscription_never_discards_an_existing_transcript() {
+        assert!(should_commit_transcript(true, 5, 10)); // success replaces
+        assert!(!should_commit_transcript(true, 0, 10)); // empty result keeps old
+        assert!(!should_commit_transcript(false, 5, 10)); // cancelled keeps old
+        assert!(should_commit_transcript(false, 5, 0)); // nothing to protect: keep partial
+        assert!(!should_commit_transcript(false, 0, 0));
+    }
 }

@@ -3,7 +3,6 @@
 //! local Whisper & llama.cpp engines/models on demand with live progress bars).
 
 use anyhow::{anyhow, Result};
-use serde::Deserialize;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -13,6 +12,7 @@ use std::sync::mpsc as std_mpsc;
 pub enum PluginCategory {
     LocalSpeechEngine,
     LocalSpeechModel,
+    LocalVoiceModel,
     LocalLlmEngine,
     LocalLlmModel,
 }
@@ -21,7 +21,8 @@ impl PluginCategory {
     pub fn label(&self) -> &'static str {
         match self {
             PluginCategory::LocalSpeechEngine => "Local Speech Runtime",
-            PluginCategory::LocalSpeechModel => "Local Whisper Model",
+            PluginCategory::LocalSpeechModel => "Local Speech Model",
+            PluginCategory::LocalVoiceModel => "Local Voice Model",
             PluginCategory::LocalLlmEngine => "Local AI Runtime",
             PluginCategory::LocalLlmModel => "Local Summary Model (GGUF)",
         }
@@ -30,13 +31,12 @@ impl PluginCategory {
 
 #[derive(Debug, Clone)]
 pub enum PluginSource {
-    /// Dynamically resolve the latest GitHub release zip matching `asset_match` (never goes stale!).
-    GitHubReleaseZip {
-        repo: &'static str,
-        asset_match: &'static str,
-    },
+    /// Zip archive. Engines are fixed to a version Waffle was tried with: their options change over time.
+    Zip { url: &'static str },
     /// Direct file download (e.g. HuggingFace GGML / GGUF model).
     DirectFile { url: &'static str },
+    /// Archive unpacked with the tar.exe that comes with Windows.
+    TarGz { url: &'static str },
 }
 
 #[derive(Debug, Clone)]
@@ -84,53 +84,176 @@ pub fn plugin_catalog() -> Vec<PluginSpec> {
             description: "Official prebuilt whisper-cli.exe for 100% offline CPU speech-to-text. Pair with any Whisper model below.",
             install_rel_path: "whisper-cpp",
             verify_rel_file: "whisper-cpp/whisper-cli.exe",
-            source: PluginSource::GitHubReleaseZip {
-                repo: "ggml-org/whisper.cpp",
-                asset_match: "whisper-bin-x64.zip",
+            source: PluginSource::Zip {
+                url: "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/whisper-bin-x64.zip",
+            },
+        },
+        PluginSpec {
+            id: "transcribe-cpp-engine",
+            name: "Speech engine (transcribe.cpp)",
+            category: PluginCategory::LocalSpeechEngine,
+            size_label: "18 MB",
+            description: "",
+            install_rel_path: "transcribe-cpp",
+            verify_rel_file: "transcribe-cpp/transcribe.dll",
+            // Fixed version: transcribe::engine is written against its exact interface.
+            source: PluginSource::TarGz {
+                url: "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.6.0/transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz",
+            },
+        },
+        // Speech models for transcribe.cpp. Facts about each one are in speech_models.rs.
+        PluginSpec {
+            id: "cohere-nano",
+            name: "Cohere Transcribe 2 Nano",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "528 MB",
+            description: "",
+            install_rel_path: "models/speech/cohere-transcribe-2.0-nano-Q8_0.gguf",
+            verify_rel_file: "models/speech/cohere-transcribe-2.0-nano-Q8_0.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-nano-gguf/resolve/main/cohere-transcribe-2.0-nano-Q8_0.gguf",
+            },
+        },
+        PluginSpec {
+            id: "parakeet-ultra",
+            name: "Parakeet Ultra",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "486 MB",
+            description: "",
+            install_rel_path: "models/speech/parakeet-ultra-Q4_K_M.gguf",
+            verify_rel_file: "models/speech/parakeet-ultra-Q4_K_M.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/parakeet-ultra-gguf/resolve/main/parakeet-ultra-Q4_K_M.gguf",
+            },
+        },
+        PluginSpec {
+            id: "qwen-asr-small",
+            name: "Qwen3-ASR 0.6B",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "850 MB",
+            description: "",
+            install_rel_path: "models/speech/Qwen3-ASR-0.6B-Q8_0.gguf",
+            verify_rel_file: "models/speech/Qwen3-ASR-0.6B-Q8_0.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/main/Qwen3-ASR-0.6B-Q8_0.gguf",
+            },
+        },
+        PluginSpec {
+            id: "whisper-turbo-gguf",
+            name: "Whisper Large v3 Turbo",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "620 MB",
+            description: "",
+            install_rel_path: "models/speech/whisper-large-v3-turbo-Q5_K_M.gguf",
+            verify_rel_file: "models/speech/whisper-large-v3-turbo-Q5_K_M.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/main/whisper-large-v3-turbo-Q5_K_M.gguf",
+            },
+        },
+        PluginSpec {
+            id: "cohere-2",
+            name: "Cohere Transcribe 2",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "1.4 GB",
+            description: "",
+            install_rel_path: "models/speech/cohere-transcribe-2.0-Q4_K_M.gguf",
+            verify_rel_file: "models/speech/cohere-transcribe-2.0-Q4_K_M.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q4_K_M.gguf",
+            },
+        },
+        PluginSpec {
+            id: "qwen-asr",
+            name: "Qwen3-ASR 1.7B",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "1.3 GB",
+            description: "",
+            install_rel_path: "models/speech/Qwen3-ASR-1.7B-Q4_K_M.gguf",
+            verify_rel_file: "models/speech/Qwen3-ASR-1.7B-Q4_K_M.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q4_K_M.gguf",
+            },
+        },
+        PluginSpec {
+            id: "whisper-large-gguf",
+            name: "Whisper Large v3",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "1.2 GB",
+            description: "",
+            install_rel_path: "models/speech/whisper-large-v3-Q5_K_M.gguf",
+            verify_rel_file: "models/speech/whisper-large-v3-Q5_K_M.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/whisper-large-v3-gguf/resolve/main/whisper-large-v3-Q5_K_M.gguf",
+            },
+        },
+        // Tells voices apart; see speakers.rs. Runs on the speech engine above.
+        PluginSpec {
+            id: crate::speakers::MODEL_ID,
+            name: "Voice separation",
+            category: PluginCategory::LocalVoiceModel,
+            size_label: "109 MB",
+            description: "",
+            install_rel_path: crate::speakers::MODEL_FILE,
+            verify_rel_file: crate::speakers::MODEL_FILE,
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/Nemotron-3-Diarization-gguf/resolve/main/Nemotron-3-Diarization-Q8_0.gguf",
+            },
+        },
+        // Recognises people by voice; see voiceprint.rs. Downloaded only if that is turned on.
+        PluginSpec {
+            id: crate::voiceprint::MODEL_ID,
+            name: "Voice memory",
+            category: PluginCategory::LocalVoiceModel,
+            size_label: "30 MB",
+            description: "",
+            install_rel_path: crate::voiceprint::MODEL_FILE,
+            verify_rel_file: crate::voiceprint::MODEL_FILE,
+            source: PluginSource::DirectFile {
+                url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
             },
         },
         // 2. Local Whisper Models (HuggingFace GGML)
         PluginSpec {
-            id: "whisper-tiny-en",
-            name: "Whisper Tiny (English)",
+            id: "whisper-base-multi",
+            name: "Whisper Base (Multilingual · 99 Languages · Recommended)",
             category: PluginCategory::LocalSpeechModel,
-            size_label: "75 MB",
-            description: "Ultra-fast local transcription on any laptop CPU. Best for instant offline notes.",
-            install_rel_path: "models/ggml-tiny.en.bin",
-            verify_rel_file: "models/ggml-tiny.en.bin",
+            size_label: "148 MB",
+            description: "Auto-detects Spanish, English, French, Portuguese & 99 languages locally on CPU.",
+            install_rel_path: "models/ggml-base.bin",
+            verify_rel_file: "models/ggml-base.bin",
             source: PluginSource::DirectFile {
-                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
+                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
             },
         },
         PluginSpec {
-            id: "whisper-base-en",
-            name: "Whisper Base (English · Recommended)",
+            id: "whisper-tiny-multi",
+            name: "Whisper Tiny (Multilingual · 99 Languages)",
             category: PluginCategory::LocalSpeechModel,
-            size_label: "142 MB",
-            description: "Sweet spot of speed and accuracy for real-time local CPU transcription.",
-            install_rel_path: "models/ggml-base.en.bin",
-            verify_rel_file: "models/ggml-base.en.bin",
+            size_label: "78 MB",
+            description: "Fastest multilingual model. Makes more mistakes, so best for older computers.",
+            install_rel_path: "models/ggml-tiny.bin",
+            verify_rel_file: "models/ggml-tiny.bin",
             source: PluginSource::DirectFile {
-                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
+                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin",
             },
         },
         PluginSpec {
-            id: "whisper-small-en",
-            name: "Whisper Small (English)",
+            id: "whisper-small-multi",
+            name: "Whisper Small (Multilingual · 99 Languages)",
             category: PluginCategory::LocalSpeechModel,
-            size_label: "466 MB",
-            description: "Higher accuracy for technical terms and accents on modern multi-core CPUs.",
-            install_rel_path: "models/ggml-small.en.bin",
-            verify_rel_file: "models/ggml-small.en.bin",
+            size_label: "488 MB",
+            description: "High-accuracy local multilingual model for Spanish, English & mixed-language calls.",
+            install_rel_path: "models/ggml-small.bin",
+            verify_rel_file: "models/ggml-small.bin",
             source: PluginSource::DirectFile {
-                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin",
+                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
             },
         },
         PluginSpec {
             id: "whisper-turbo-q5",
-            name: "Whisper Large v3 Turbo (Q5 · 99 Languages)",
+            name: "Whisper Large v3 Turbo (Q5 · 99 Languages · Best)",
             category: PluginCategory::LocalSpeechModel,
-            size_label: "547 MB",
+            size_label: "574 MB",
             description: "State-of-the-art quantized Whisper Large v3 Turbo supporting 99 languages locally.",
             install_rel_path: "models/ggml-large-v3-turbo-q5_0.bin",
             verify_rel_file: "models/ggml-large-v3-turbo-q5_0.bin",
@@ -138,27 +261,87 @@ pub fn plugin_catalog() -> Vec<PluginSpec> {
                 url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
             },
         },
+        PluginSpec {
+            id: "whisper-base-en",
+            name: "Whisper Base (English-Only)",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "148 MB",
+            description: "English-only model. Does not support Spanish or auto-language detection.",
+            install_rel_path: "models/ggml-base.en.bin",
+            verify_rel_file: "models/ggml-base.en.bin",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin",
+            },
+        },
+        PluginSpec {
+            id: "whisper-tiny-en",
+            name: "Whisper Tiny (English-Only)",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "78 MB",
+            description: "Ultra-fast English-only model. Does not support Spanish or other languages.",
+            install_rel_path: "models/ggml-tiny.en.bin",
+            verify_rel_file: "models/ggml-tiny.en.bin",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.en.bin",
+            },
+        },
+        PluginSpec {
+            id: "whisper-small-en",
+            name: "Whisper Small (English-Only)",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "488 MB",
+            description: "English-only model for technical English terms. Does not support other languages.",
+            install_rel_path: "models/ggml-small.en.bin",
+            verify_rel_file: "models/ggml-small.en.bin",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin",
+            },
+        },
         // 3. Local LLM Summary Runtime (llama.cpp Windows CPU x64)
         PluginSpec {
             id: "llama-cpp-engine",
-            name: "llama.cpp Runtime (Windows CPU x64)",
+            name: "llama.cpp",
             category: PluginCategory::LocalLlmEngine,
-            size_label: "~32 MB",
-            description: "Official prebuilt llama-cli.exe for 100% offline meeting summaries, Q&A, and memory extraction.",
+            size_label: "27 MB",
+            description: "Runs the offline AI models.",
             install_rel_path: "llama-cpp",
-            verify_rel_file: "llama-cpp/llama-cli.exe",
-            source: PluginSource::GitHubReleaseZip {
-                repo: "ggml-org/llama.cpp",
-                asset_match: "bin-win-cpu-x64.zip",
+            verify_rel_file: "llama-cpp/llama-server.exe",
+            source: PluginSource::Zip {
+                url: "https://github.com/ggml-org/llama.cpp/releases/download/b13368/llama-b13368-bin-win-cpu-x64.zip",
             },
         },
         // 4. Local LLM GGUF Models
         PluginSpec {
+            id: "gemma-4-e2b-gguf",
+            name: "Gemma 4 E2B (recommended)",
+            category: PluginCategory::LocalLlmModel,
+            size_label: "2.8 GB",
+            description: "Best offline summaries of the small models tried.",
+            install_rel_path: "models/gemma-4-E2B-it-Q4_0.gguf",
+            verify_rel_file: "models/gemma-4-E2B-it-Q4_0.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/ggml-org/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_0.gguf",
+            },
+        },
+        PluginSpec {
+            id: "qwen-3.5-2b-gguf",
+            name: "Qwen 3.5 2B (smaller)",
+            category: PluginCategory::LocalLlmModel,
+            size_label: "1.3 GB",
+            description: "Half the size and memory. Mixes up details more often.",
+            install_rel_path: "models/Qwen3.5-2B-Q4_K_M.gguf",
+            verify_rel_file: "models/Qwen3.5-2B-Q4_K_M.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+            },
+        },
+        // Offered before; shown only to people who still have them.
+        PluginSpec {
             id: "qwen-1.5b-gguf",
-            name: "Qwen 2.5 1.5B Instruct (Q4_K_M · Fast)",
+            name: "Qwen 2.5 1.5B (older)",
             category: PluginCategory::LocalLlmModel,
             size_label: "1.0 GB",
-            description: "Fast, low-RAM open-weight model for crisp offline meeting summaries and action items.",
+            description: "",
             install_rel_path: "models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
             verify_rel_file: "models/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
             source: PluginSource::DirectFile {
@@ -167,10 +350,10 @@ pub fn plugin_catalog() -> Vec<PluginSpec> {
         },
         PluginSpec {
             id: "qwen-3b-gguf",
-            name: "Qwen 2.5 3B Instruct (Q4_K_M · Smart)",
+            name: "Qwen 2.5 3B (older)",
             category: PluginCategory::LocalLlmModel,
             size_label: "1.9 GB",
-            description: "Richer synthesis, cross-meeting Q&A, and accurate structured memory extraction offline.",
+            description: "",
             install_rel_path: "models/Qwen2.5-3B-Instruct-Q4_K_M.gguf",
             verify_rel_file: "models/Qwen2.5-3B-Instruct-Q4_K_M.gguf",
             source: PluginSource::DirectFile {
@@ -207,16 +390,26 @@ pub fn find_whisper_cli_exe() -> Option<PathBuf> {
         .or_else(|| which_in_path("whisper-cli"))
 }
 
-pub fn find_llama_cli_exe() -> Option<PathBuf> {
+/// `transcribe.dll`, the engine behind the GGUF speech models.
+pub fn find_speech_engine() -> Option<PathBuf> {
+    find_file_recursive(&plugins_root().join("transcribe-cpp"), "transcribe.dll")
+}
+
+pub fn find_llama_server() -> Option<PathBuf> {
     let dir = plugins_root().join("llama-cpp");
-    find_file_recursive(&dir, "llama-cli.exe").or_else(|| which_in_path("llama-cli"))
+    find_file_recursive(&dir, "llama-server.exe").or_else(|| which_in_path("llama-server"))
 }
 
 pub fn local_model_path(filename: &str) -> PathBuf {
+    let speech = plugins_root().join(crate::speech_models::SPEECH_DIR).join(filename);
+    if speech.exists() {
+        return speech;
+    }
     plugins_root().join("models").join(filename)
 }
 
 pub fn delete_plugin(spec: &PluginSpec) -> Result<()> {
+    crate::transcribe::engine::stop(); // Windows cannot delete a model that is loaded
     let path = plugins_root().join(spec.install_rel_path);
     if path.is_dir() {
         fs::remove_dir_all(path)?;
@@ -243,55 +436,19 @@ pub fn spawn_plugin_download(
                 });
             }
             Err(e) => {
+                for leftover in ["part", "tmp.zip"] {
+                    let _ = fs::remove_file(plugins_root().join(format!("{id}.{leftover}")));
+                }
                 let _ = tx.send(DownloadUpdate::Failed {
                     plugin_id: id,
-                    error: e.to_string(),
+                    error: match e.downcast::<reqwest::Error>() {
+                        Ok(web) => web.without_url().to_string(),
+                        Err(other) => other.to_string(),
+                    },
                 });
             }
         }
     });
-}
-
-#[derive(Deserialize)]
-struct GhRelease {
-    tag_name: String,
-    assets: Vec<GhAsset>,
-}
-
-#[derive(Deserialize)]
-struct GhAsset {
-    name: String,
-    browser_download_url: String,
-}
-
-async fn resolve_github_asset_url(
-    client: &reqwest::Client,
-    repo: &str,
-    asset_match: &str,
-) -> Result<(String, String)> {
-    let api_url = format!("https://api.github.com/repos/{}/releases?per_page=10", repo);
-    let releases: Vec<GhRelease> = client
-        .get(&api_url)
-        .header("User-Agent", "Waffle-Plugin-Manager/0.3")
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
-
-    let needle = asset_match.to_ascii_lowercase();
-    for rel in releases {
-        for asset in rel.assets {
-            if asset.name.to_ascii_lowercase().contains(&needle) {
-                return Ok((asset.browser_download_url, format!("{} ({})", asset.name, rel.tag_name)));
-            }
-        }
-    }
-    Err(anyhow!(
-        "No release asset matching '{}' found on {}",
-        asset_match,
-        repo
-    ))
 }
 
 async fn download_and_install_plugin(
@@ -300,20 +457,14 @@ async fn download_and_install_plugin(
 ) -> Result<String> {
     let client = reqwest::Client::builder()
         .user_agent("Waffle-Plugin-Manager/0.3")
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .read_timeout(std::time::Duration::from_secs(30)) // a stalled download must fail, not hang
         .build()?;
 
-    let (download_url, label, is_zip) = match &spec.source {
-        PluginSource::GitHubReleaseZip { repo, asset_match } => {
-            let _ = tx.send(DownloadUpdate::Progress {
-                plugin_id: spec.id.to_string(),
-                downloaded_bytes: 0,
-                total_bytes: None,
-                stage: format!("Resolving latest release from {}...", repo),
-            });
-            let (url, lbl) = resolve_github_asset_url(&client, repo, asset_match).await?;
-            (url, lbl, true)
-        }
+    let (download_url, label, is_archive) = match &spec.source {
+        PluginSource::Zip { url } => (url.to_string(), spec.name.to_string(), true),
         PluginSource::DirectFile { url } => (url.to_string(), spec.name.to_string(), false),
+        PluginSource::TarGz { url } => (url.to_string(), spec.name.to_string(), true),
     };
 
     let mut resp = client.get(&download_url).send().await?.error_for_status()?;
@@ -322,7 +473,7 @@ async fn download_and_install_plugin(
     let dest_root = plugins_root();
     fs::create_dir_all(&dest_root)?;
 
-    let temp_path = if is_zip {
+    let temp_path = if is_archive {
         dest_root.join(format!("{}.tmp.zip", spec.id))
     } else {
         let final_file = dest_root.join(spec.install_rel_path);
@@ -352,7 +503,7 @@ async fn download_and_install_plugin(
     file.flush()?;
     drop(file);
 
-    if is_zip {
+    if is_archive {
         let _ = tx.send(DownloadUpdate::Progress {
             plugin_id: spec.id.to_string(),
             downloaded_bytes: downloaded,
@@ -361,7 +512,14 @@ async fn download_and_install_plugin(
         });
         let extract_dir = dest_root.join(spec.install_rel_path);
         fs::create_dir_all(&extract_dir)?;
-        extract_zip_archive(&temp_path, &extract_dir)?;
+        let extracted = match spec.source {
+            PluginSource::TarGz { .. } => extract_tar_archive(&temp_path, &extract_dir),
+            _ => extract_zip_archive(&temp_path, &extract_dir),
+        };
+        if extracted.is_err() {
+            let _ = fs::remove_dir_all(&extract_dir); // half an engine would look installed
+        }
+        extracted?;
         let _ = fs::remove_file(&temp_path);
     } else {
         let final_file = dest_root.join(spec.install_rel_path);
@@ -371,7 +529,7 @@ async fn download_and_install_plugin(
         fs::rename(&temp_path, &final_file)?;
     }
 
-    Ok(format!("Installed {} cleanly.", spec.name))
+    Ok(format!("{} is ready.", spec.name))
 }
 
 fn extract_zip_archive(zip_path: &Path, dest_dir: &Path) -> Result<()> {
@@ -394,6 +552,23 @@ fn extract_zip_archive(zip_path: &Path, dest_dir: &Path) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn extract_tar_archive(archive: &Path, dest_dir: &Path) -> Result<()> {
+    let tar = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_default().join("System32/tar.exe");
+    let mut cmd = std::process::Command::new(tar);
+    cmd.arg("-xzf").arg(archive).arg("-C").arg(dest_dir);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    if cmd.status()?.success() {
+        Ok(())
+    } else {
+        Err(anyhow!("the downloaded archive could not be unpacked"))
+    }
 }
 
 fn find_file_recursive(dir: &Path, target_lower: &str) -> Option<PathBuf> {
@@ -425,7 +600,16 @@ pub fn which_in_path(cmd: &str) -> Option<PathBuf> {
     } else {
         vec![cmd.to_string()]
     };
-    for dir in std::env::split_paths(&path_var) {
+    // Installers extend PATH only for programs started afterwards, so also look where they put the AI CLIs.
+    let install_dirs = [
+        ("USERPROFILE", ".local/bin"),
+        ("APPDATA", "npm"),
+        ("LOCALAPPDATA", "Programs/OpenAI/Codex/bin"),
+        ("LOCALAPPDATA", "agy/bin"),
+    ]
+    .into_iter()
+    .filter_map(|(var, sub)| Some(PathBuf::from(std::env::var_os(var)?).join(sub)));
+    for dir in std::env::split_paths(&path_var).chain(install_dirs) {
         for cand in &candidates {
             let full = dir.join(cand);
             if full.is_file() {

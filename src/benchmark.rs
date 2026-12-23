@@ -1,4 +1,4 @@
-//! Reproducible pure-Rust pipeline benchmark suite + comparison against other meeting apps.
+//! Reproducible benchmark of Waffle's own audio pipeline (see BENCHMARKS.md for app comparisons).
 //!
 //! Simulates a realistic 5-minute dual-channel Windows meeting:
 //! - Mic channel: 48kHz 4-channel float32 (typical laptop mic array) — local user speaks ~32% of meeting
@@ -494,84 +494,35 @@ fn feed_bench_block(
 
 pub fn render_benchmark_markdown(r: &BenchmarkReport) -> String {
     let mb = |b: u64| b as f64 / (1024.0 * 1024.0);
-    let cost_30h = |hr: f64| hr * 30.0;
-
     format!(
-        r#"# Waffle (Pure Rust) — Performance & Cost Benchmarks
+        r#"# Waffle audio pipeline benchmark
 
-> Measured directly on this machine (`cargo run --release -- --benchmark`) using a simulated **5-minute dual-channel Windows meeting** (48kHz 4-ch Mic + 48kHz 2-ch WASAPI System Loopback, 3 speakers, realistic conversational turn-taking & pauses).
+A simulated {mins}-minute meeting: 4-channel 48 kHz microphone, 2-channel 48 kHz speakers, three synthetic voices.
 
-## 1. Local Pipeline Throughput & Compression (Measured)
-
-| Pipeline Stage | Size / Metric | Notes |
-|---|---:|---|
-| Raw Windows WASAPI Capture (4ch Mic + 2ch Loopback, 48kHz f32) | **{raw_mb:.2} MB** | Unoptimized raw audio streams |
-| Downmixed & Resampled (16kHz 16-bit Mono PCM) | **{pcm_mb:.2} MB** | 36x reduction before VAD/codec |
-| After Adaptive Speech-Band VAD Gating | **{vad_mb:.2} MB** | **{sil_pct:.1}% silence dropped** ({speech_s:.1}s speech vs {tot_s:.1}s channel-time) |
-| **Pure-Rust Lossless FLAC Upload (Groq / OpenAI)** | **{flac_mb:.2} MB** | **{flac_ratio:.1}x total reduction ({flac_saved:.2}% bandwidth saved)** |
-| **G.711 μ-law Live WebSocket Upload (Deepgram)** | **{mulaw_mb:.2} MB** | **{mulaw_ratio:.1}x total reduction ({mulaw_saved:.2}% bandwidth saved)** |
-| Total Local CPU Processing Time (for 5 min meeting) | **{wall_ms:.1} ms** | **{rt_x:.0}x faster than real-time** (DSP+VAD: {dsp_ms:.1}ms, FLAC: {flac_ms:.1}ms, μ-law: {mulaw_ms:.1}ms, Diarizer: {diar_ms:.1}ms) |
-| Remote Speakers Separated Locally (Zero API Cost) | **{remote_sp} distinct voices** | Pure-Rust 16-dim acoustic voiceprint clustering + Windows UIA real names |
-| Cross-Meeting Memory BM25 Query (500 memories) | **{mem_ms:.2} ms** | Pure-Rust local `memory.json` retrieval (zero vector DB / SQLite bloat) |
-| Measured Process Working-Set RAM (RSS) | **{rss_mb:.1} MB** | Single ~10 MB pure-Rust binary (no Electron / Chromium / Python) |
-
----
-
-## 2. Head-to-Head Comparison: Waffle vs. Yogurt vs. Commercial Apps
-
-*Scenario: Active knowledge worker recording **30 hours of meetings per month** (1.5 hrs/workday). Published 2026 subscription & API rates.*
-
-| App / Setup | Binary / Runtime | Bot-Free | RAM Footprint | STT Options | AI Summary & Memory Providers | Cost (30 hrs/mo) |
-|---|---|---|---:|---|---|---:|
-| **Waffle (Pure Rust · Hybrid)** | **~10 MB native `.exe`** | Yes (WASAPI) | **~{rss_mb:.0} MB** | **BYOK (Groq ${groq_opt:.4}/hr) OR Local `whisper.cpp` Plugin ($0)** | **Connected Plans (Claude / Codex / Antigravity / Gemini) + BYOK APIs + Local `llama.cpp`/Ollama + BM25 Memory Vault** | **$0 (Local) – ${groq_30:.2}/mo (Groq)** |
-| **Waffle + OpenAI Mini** | ~10 MB native `.exe` | Yes (WASAPI) | ~{rss_mb:.0} MB | VAD ({sil_pct:.0}% gated) + Lossless FLAC ({flac_ratio:.0}x) · ${oai_opt:.4}/hr | Any Connected Plan / BYOK / Local | **${oai_30:.2}/mo** |
-| **Waffle + Deepgram Nova-3** | ~10 MB native `.exe` | Yes (WASAPI) | ~{rss_mb:.0} MB | VAD KeepAlive + 16kHz μ-law ({mulaw_ratio:.0}x) · ${dg_opt:.4}/hr | Any Connected Plan / BYOK / Local | **${dg_30:.2}/mo** |
-| **FrigadeHQ / Yogurt** (MIT) | Electron + Chromium + Rust/C++ helpers (~180+ MB + multi-GB models) | Yes (WASAPI) | ~400 MB–4+ GB (w/ local LLM) | Local `whisper.cpp` / Parakeet only (no BYOK cloud STT) | Local `llama.cpp` only (no Claude/Codex/Antigravity plan bridge, no BYOK APIs) | **$0** (high CPU/RAM/battery) |
-| *Unoptimized Dual-Stream Groq* | Raw dual-stream | Yes | Varies | No VAD (${groq_naive:.4}/hr, 120 ch-min/hr) | External | ${groq_naive_30:.2}/mo |
-| *Unoptimized Dual-Stream Deepgram* | Raw dual-stream | Yes | Varies | No VAD (${dg_naive:.4}/hr, 120 ch-min/hr) | External | ${dg_naive_30:.2}/mo |
-| **Granola Business** | Desktop app | Yes | ~150–350 MB | Managed cloud only | Managed cloud only (30-day cap on Free) | **$14.00/mo** |
-| **Otter.ai Pro** | Web / Electron + Bot | No (Bot) | ~200–400 MB | Managed cloud (20h cap) | Managed cloud only | **$16.99/mo** |
-| **Fireflies.ai Pro** | Cloud Bot + Desktop | No (Bot) | ~150–250 MB | Managed cloud | Managed cloud only | **$18.00/mo** |
-
----
-
-## 3. Why Waffle Beats Yogurt Across Architecture, Flexibility & Efficiency
-
-1. **Best of ALL Worlds (Local Plugins + BYOK + Connected Subscriptions):** Yogurt locks you into local CPU `whisper.cpp` + `llama.cpp` (requiring 8–16 GB RAM and heating up laptops). Waffle gives you **on-demand downloadable `whisper.cpp` & `llama.cpp` plugins** *plus* **ultra-cheap BYOK streaming** (`$1.09/mo` on Groq Turbo with 98.59% bandwidth saved) *plus* **T3-Code-style Connected Plan bridges** for your existing **Claude, OpenAI Codex, and Google Antigravity** subscriptions!
-2. **~10 MB Native Pure-Rust Binary vs. Electron:** Running at **{rt_x:.0}x real-time** DSP throughput means audio capture, resampling, VAD, FLAC encoding, and BM25 memory lookup (**{mem_ms:.2} ms** across 500 entries) consume **<0.2% CPU** alongside Zoom, Teams, or Google Meet.
-3. **Dual-Channel VAD Silence Gating ({sil_pct:.1}% cut) + Two-Stage Echo Dedup:** Drops silence before billing (or before burning local CPU on `whisper.cpp`!) and combines RMS ducking with Yogurt's ±1.5s text overlap filter + Windows UIA real speaker names.
-4. **Teams-Style Timeline Calendar + Transparent Local Memory Vault:** Full Work Week / Full Week / Month timeline calendar with `.ics` sync + editable local `memory.json` vault that carries People, Decisions, and Action Items across every provider you switch between.
+| Measure | Result |
+|---|---:|
+| Total processing time | {wall:.0} ms ({rt:.0}x real time) |
+| Resampling and silence detection | {dsp:.0} ms |
+| FLAC encoding | {flac_ms:.0} ms |
+| u-law encoding | {mulaw_ms:.0} ms |
+| Telling speakers apart | {diar:.0} ms |
+| Raw audio captured | {raw:.1} MB |
+| Audio uploaded as FLAC (Groq, OpenAI) | {flac:.1} MB |
+| Audio uploaded as u-law (Deepgram) | {mulaw:.1} MB |
+| Silence skipped | {sil:.0}% |
+| Searching 500 memories | {mem:.1} ms |
 "#,
-        raw_mb = mb(r.raw_wasapi_bytes),
-        pcm_mb = mb(r.pcm_16k_all_bytes),
-        vad_mb = mb(r.vad_pcm_bytes),
-        sil_pct = r.silence_gated_pct,
-        speech_s = r.speech_ms_sent as f64 / 1000.0,
-        tot_s = r.total_channel_ms as f64 / 1000.0,
-        flac_mb = mb(r.flac_upload_bytes),
-        flac_ratio = r.flac_total_compression_ratio,
-        flac_saved = r.flac_bandwidth_saved_pct,
-        mulaw_mb = mb(r.mulaw_upload_bytes),
-        mulaw_ratio = r.mulaw_total_compression_ratio,
-        mulaw_saved = r.mulaw_bandwidth_saved_pct,
-        wall_ms = r.total_pipeline_wall_ms,
-        rt_x = r.realtime_speed_factor,
-        dsp_ms = r.dsp_vad_ms,
+        mins = r.simulated_meeting_secs / 60,
+        wall = r.total_pipeline_wall_ms,
+        rt = r.realtime_speed_factor,
+        dsp = r.dsp_vad_ms,
         flac_ms = r.flac_encode_ms,
         mulaw_ms = r.mulaw_encode_ms,
-        diar_ms = r.diarize_ms,
-        remote_sp = r.speakers_detected_remote,
-        mem_ms = r.memory_bm25_500_query_ms,
-        rss_mb = r.process_rss_mb.max(1.0),
-        groq_opt = r.groq_optimized_usd_hr,
-        groq_30 = cost_30h(r.groq_optimized_usd_hr),
-        oai_opt = r.openai_mini_optimized_usd_hr,
-        oai_30 = cost_30h(r.openai_mini_optimized_usd_hr),
-        dg_opt = r.deepgram_optimized_usd_hr,
-        dg_30 = cost_30h(r.deepgram_optimized_usd_hr),
-        groq_naive = r.groq_naive_usd_hr,
-        groq_naive_30 = cost_30h(r.groq_naive_usd_hr),
-        dg_naive = r.deepgram_naive_usd_hr,
-        dg_naive_30 = cost_30h(r.deepgram_naive_usd_hr),
+        diar = r.diarize_ms,
+        raw = mb(r.raw_wasapi_bytes),
+        flac = mb(r.flac_upload_bytes),
+        mulaw = mb(r.mulaw_upload_bytes),
+        sil = r.silence_gated_pct,
+        mem = r.memory_bm25_500_query_ms,
     )
 }

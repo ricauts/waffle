@@ -37,6 +37,11 @@ pub fn memory_file() -> PathBuf {
     app_data_dir().join("memory.json")
 }
 
+/// Voiceprints of the people Waffle was asked to remember, encrypted.
+pub fn voices_file() -> PathBuf {
+    app_data_dir().join("voices.dat")
+}
+
 pub fn meetings_dir() -> PathBuf {
     let d = app_data_dir().join("meetings");
     let _ = fs::create_dir_all(&d);

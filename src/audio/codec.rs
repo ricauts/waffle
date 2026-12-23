@@ -86,8 +86,62 @@ pub fn encode_mulaw(samples: &[i16]) -> Vec<u8> {
     out
 }
 
+/// Inverse of `encode_mulaw` (ITU-T G.711).
+pub fn decode_mulaw(bytes: &[u8]) -> Vec<i16> {
+    bytes
+        .iter()
+        .map(|b| {
+            let u = !b;
+            let magnitude = ((((u & 0x0F) as i32) << 3) + 0x84) << ((u >> 4) & 7);
+            let value = (magnitude - 0x84) as i16;
+            if u & 0x80 != 0 { -value } else { value }
+        })
+        .collect()
+}
+
+/// Repair unfinalized RIFF/data sizes on a `.wav` file (e.g. if the app was closed mid-recording).
+pub fn repair_wav_header_if_needed(path: &std::path::Path) -> Result<()> {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(path)?;
+    let total_len = f.metadata()?.len();
+    if total_len < 44 {
+        return Ok(());
+    }
+    let mut hdr = [0u8; 44];
+    f.read_exact(&mut hdr)?;
+    if &hdr[0..4] != b"RIFF" || &hdr[8..12] != b"WAVE" || &hdr[36..40] != b"data" {
+        return Ok(());
+    }
+    let riff_sz = u32::from_le_bytes([hdr[4], hdr[5], hdr[6], hdr[7]]);
+    let data_sz = u32::from_le_bytes([hdr[40], hdr[41], hdr[42], hdr[43]]);
+    if riff_sz == 0 || data_sz == 0 {
+        let fixed_riff = (total_len - 8).min(u32::MAX as u64) as u32;
+        let fixed_data = (total_len - 44).min(u32::MAX as u64) as u32;
+        f.seek(SeekFrom::Start(4))?;
+        f.write_all(&fixed_riff.to_le_bytes())?;
+        f.seek(SeekFrom::Start(40))?;
+        f.write_all(&fixed_data.to_le_bytes())?;
+        f.flush()?;
+    }
+    Ok(())
+}
+
+/// Duration from the header's byte rate and the file size (also right for unfinalized recordings).
+pub fn wav_duration_ms(path: &std::path::Path) -> u64 {
+    use std::io::Read;
+    let mut hdr = [0u8; 44];
+    let Ok(mut f) = std::fs::File::open(path) else { return 0 };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    if f.read_exact(&mut hdr).is_err() {
+        return 0;
+    }
+    let byte_rate = u32::from_le_bytes([hdr[28], hdr[29], hdr[30], hdr[31]]) as u64;
+    (len.saturating_sub(44) * 1000).checked_div(byte_rate).unwrap_or(0)
+}
+
 /// Read an arbitrary `.wav` file and return 16kHz mono f32 samples for offline import/transcription.
 pub fn read_wav_as_16k_mono(path: &std::path::Path) -> Result<Vec<f32>> {
+    let _ = repair_wav_header_if_needed(path);
     let mut reader = hound::WavReader::open(path)?;
     let spec = reader.spec();
     let channels = spec.channels as usize;
@@ -113,4 +167,24 @@ pub fn read_wav_as_16k_mono(path: &std::path::Path) -> Result<Vec<f32>> {
     );
     resampler.process_interleaved_f32(&raw_f32, &mut out);
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repairs_unfinalized_wav_headers_and_reads_audio() {
+        let mut wav = encode_wav_16k_mono(&[1000, -1000, 2000, -2000]).unwrap();
+        // Simulate unfinalized header (riffSize = 0, dataSize = 0)
+        wav[4..8].copy_from_slice(&0u32.to_le_bytes());
+        wav[40..44].copy_from_slice(&0u32.to_le_bytes());
+
+        let tmp = std::env::temp_dir().join(format!("waffle_wav_repair_{}.wav", uuid::Uuid::new_v4()));
+        std::fs::write(&tmp, &wav).unwrap();
+
+        let samples = read_wav_as_16k_mono(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!(samples.len(), 4);
+    }
 }

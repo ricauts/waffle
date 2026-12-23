@@ -26,12 +26,13 @@ pub struct WafflePalette {
     pub l_text: &'static str,
     pub l_text_2: &'static str,
     pub l_text_3: &'static str,
-    pub l_glass: &'static str,
 
     // Light analogous gradient + 2 contrast colors
     pub l_base_1: &'static str,
     pub l_base_2: &'static str,
     pub l_base_3: &'static str,
+    /// Accent dark enough for text and icons on light surfaces.
+    pub l_ink: &'static str,
     pub l_base_soft: &'static str,
     pub l_contrast_ok: &'static str,
     pub l_contrast_ok_soft: &'static str,
@@ -51,7 +52,6 @@ pub struct WafflePalette {
     pub d_text: &'static str,
     pub d_text_2: &'static str,
     pub d_text_3: &'static str,
-    pub d_glass: &'static str,
 
     // Dark analogous gradient + 2 contrast colors
     pub d_base_1: &'static str,
@@ -85,12 +85,12 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             l_border_strong: "rgba(86, 48, 34, 0.20)",
             l_text: "#211714",
             l_text_2: "#69554E",
-            l_text_3: "#9B867E",
-            l_glass: "linear-gradient(135deg, rgba(255, 248, 244, 0.24), rgba(248, 236, 228, 0.14))",
+            l_text_3: "#78645C",
 
             l_base_1: "#F47E54",
             l_base_2: "#EB6C42",
             l_base_3: "#CC4E26",
+            l_ink: "#B0421C",
             l_base_soft: "rgba(235, 108, 66, 0.12)",
             l_contrast_ok: "#267A62",
             l_contrast_ok_soft: "rgba(38, 122, 98, 0.12)",
@@ -108,8 +108,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             d_border_strong: "rgba(255, 206, 184, 0.18)",
             d_text: "#FDF6F2",
             d_text_2: "#BFA99F",
-            d_text_3: "#857168",
-            d_glass: "linear-gradient(135deg, rgba(30, 23, 20, 0.28), rgba(18, 14, 13, 0.18))",
+            d_text_3: "#A08B81",
 
             d_base_1: "#FFB28C",
             d_base_2: "#FF8C61",
@@ -138,14 +137,14 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             l_border_strong: "rgba(92, 42, 24, 0.20)",
             l_text: "#1D1512",
             l_text_2: "#665048",
-            l_text_3: "#988077",
-            l_glass: "linear-gradient(135deg, rgba(255, 246, 242, 0.24), rgba(244, 230, 222, 0.14))",
+            l_text_3: "#766158",
 
             l_base_1: "#F26835",
             l_base_2: "#E85A26",
             l_base_3: "#C94318",
+            l_ink: "#AD3B12",
             l_base_soft: "rgba(232, 90, 38, 0.12)",
-            l_contrast_ok: "#1E7F66",
+            l_contrast_ok: "#1B755E",
             l_contrast_ok_soft: "rgba(30, 127, 102, 0.12)",
             l_contrast_rec: "#C93338",
             l_contrast_rec_soft: "rgba(201, 51, 56, 0.11)",
@@ -161,8 +160,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             d_border_strong: "rgba(255, 210, 190, 0.18)",
             d_text: "#FAF4F0",
             d_text_2: "#BBA89E",
-            d_text_3: "#827067",
-            d_glass: "linear-gradient(135deg, rgba(28, 23, 21, 0.28), rgba(18, 15, 14, 0.18))",
+            d_text_3: "#9D8A80",
 
             d_base_1: "#FF8A59",
             d_base_2: "#F26835",
@@ -191,12 +189,12 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             l_border_strong: "rgba(24, 24, 27, 0.18)",
             l_text: "#111113",
             l_text_2: "#52525B",
-            l_text_3: "#71717A",
-            l_glass: "linear-gradient(135deg, rgba(255, 255, 255, 0.24), rgba(244, 244, 245, 0.14))",
+            l_text_3: "#676770",
 
             l_base_1: "#FF8B42",
             l_base_2: "#F46A1F",
             l_base_3: "#D4520B",
+            l_ink: "#A84308",
             l_base_soft: "rgba(244, 106, 31, 0.12)",
             l_contrast_ok: "#0F766E",
             l_contrast_ok_soft: "rgba(15, 118, 110, 0.12)",
@@ -214,8 +212,7 @@ pub fn coolors_palettes() -> &'static [WafflePalette] {
             d_border_strong: "rgba(255, 255, 255, 0.16)",
             d_text: "#FAFAFA",
             d_text_2: "#A1A1AA",
-            d_text_3: "#71717A",
-            d_glass: "linear-gradient(135deg, rgba(24, 24, 28, 0.28), rgba(16, 16, 19, 0.18))",
+            d_text_3: "#8E8E98",
 
             d_base_1: "#FFA45B",
             d_base_2: "#FF7A2F",
@@ -255,9 +252,19 @@ pub fn render_theme_tokens_css() -> String {
               --text-2: {lt2};\n\
               --text-3: {lt3};\n\
               --ink-inv: #FFFFFF;\n\
-              --glass-bg: {lgl};\n\
-              --glass-border: rgba(255, 255, 255, 0.80);\n\
-              --glass-outer-stroke: rgba(48, 26, 18, 0.14);\n\
+              --primary-ink: {ink};\n\
+              --on-primary: {lt};\n\
+              --event-bg: color-mix(in srgb, {b2} 16%, #FFFFFF);\n\
+              --event-hover: color-mix(in srgb, {b2} 26%, #FFFFFF);\n\
+              --event-ics: color-mix(in srgb, {ok} 12%, #FFFFFF);\n\
+              --speaker-you: {ok};\n\
+              --speaker-1: {ink};\n\
+              --speaker-2: #76489B;\n\
+              --speaker-3: #2A6490;\n\
+              --speaker-4: #6F5B12;\n\
+              --speaker-5: #A8326B;\n\
+              --speaker-6: #3F6B1F;\n\
+              --speaker-7: #4F5B66;\n\
               --base-1: {b1};\n\
               --base-2: {b2};\n\
               --base-3: {b3};\n\
@@ -286,7 +293,6 @@ pub fn render_theme_tokens_css() -> String {
             lt = p.l_text,
             lt2 = p.l_text_2,
             lt3 = p.l_text_3,
-            lgl = p.l_glass,
             b1 = p.l_base_1,
             b2 = p.l_base_2,
             b3 = p.l_base_3,
@@ -296,6 +302,7 @@ pub fn render_theme_tokens_css() -> String {
             rec = p.l_contrast_rec,
             recsoft = p.l_contrast_rec_soft,
             ring = p.l_ring,
+            ink = p.l_ink,
         ));
 
         let dark_sel = if idx == 0 {
@@ -317,9 +324,19 @@ pub fn render_theme_tokens_css() -> String {
               --text-2: {dt2};\n\
               --text-3: {dt3};\n\
               --ink-inv: #161210;\n\
-              --glass-bg: {dgl};\n\
-              --glass-border: rgba(255, 224, 208, 0.14);\n\
-              --glass-outer-stroke: rgba(0, 0, 0, 0.55);\n\
+              --primary-ink: {b1};\n\
+              --on-primary: #1A110E;\n\
+              --event-bg: color-mix(in srgb, {b2} 26%, #201A18);\n\
+              --event-hover: color-mix(in srgb, {b2} 38%, #201A18);\n\
+              --event-ics: color-mix(in srgb, {ok} 22%, #201A18);\n\
+              --speaker-you: {ok};\n\
+              --speaker-1: {b1};\n\
+              --speaker-2: #CBA8E8;\n\
+              --speaker-3: #93C1E6;\n\
+              --speaker-4: #DCC66A;\n\
+              --speaker-5: #F0A3C4;\n\
+              --speaker-6: #A9D27A;\n\
+              --speaker-7: #B7C2CC;\n\
               --base-1: {b1};\n\
               --base-2: {b2};\n\
               --base-3: {b3};\n\
@@ -348,7 +365,6 @@ pub fn render_theme_tokens_css() -> String {
             dt = p.d_text,
             dt2 = p.d_text_2,
             dt3 = p.d_text_3,
-            dgl = p.d_glass,
             b1 = p.d_base_1,
             b2 = p.d_base_2,
             b3 = p.d_base_3,
@@ -364,225 +380,108 @@ pub fn render_theme_tokens_css() -> String {
     css
 }
 
-/// Pure-Rust Funky Apricot component CSS primitives (plump pills, tactile micro-lip depth,
-/// spring-overshoot switches, breathing Bouncy Wave W motion, and warm ambient backdrop glow).
-pub fn render_funky_components_css() -> &'static str {
+/// Shared component styles. Shape says what a thing is: pills are actions, 8px corners are fields and
+/// rows, 12px corners are groups. No shadows anywhere except the focus ring.
+pub fn render_components_css() -> &'static str {
     r#"
-/* Pure-Rust Funky Apricot Component Primitives (src/ui_kit.rs — Zero React) */
 :root {
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
   --ease-bouncy: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --ease-smooth: cubic-bezier(0.22, 1, 0.36, 1);
-  --radius-sm: 10px;
-  --radius-md: 13px;
-  --radius-lg: 17px;
-  --radius-xl: 20px;
-  --radius-pill: 999px;
+  --radius-sm: 8px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
 }
 
 @keyframes waffleBreathe {
   0%, 100% { transform: scale(1) rotate(0deg); }
   50% { transform: scale(1.08) rotate(-4deg); }
 }
-@keyframes pillPopIn {
-  0% { opacity: 0; transform: translateY(6px) scale(0.97); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
-}
-
+@keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .waffle-logo-live { animation: waffleBreathe 2.1s ease-in-out infinite; }
-.funky-pop { animation: pillPopIn 0.24s var(--ease-bouncy) both; }
+.pulse-dot { width: 7px; height: 7px; flex-shrink: 0; border-radius: 50%; background: var(--berry); animation: pulse 1.3s infinite ease-in-out; }
 
-/* Subtle warm apricot + mint atmospheric canvas glow */
-.dash-shell {
-  background-image:
-    radial-gradient(620px 320px at 88% -8%, var(--primary-soft), transparent 72%),
-    radial-gradient(500px 260px at 10% 108%, var(--matcha-soft), transparent 74%);
-}
+:focus-visible { outline: 2px solid var(--primary-ink); outline-offset: 1px; }
 
-/* Pure Flat Editorial Pill Buttons (zero shadows — matches Bouncy Wave W graphic aesthetic) */
+/* Buttons: one filled action per view, everything else outlined or quiet */
 .btn {
-  border-radius: var(--radius-pill);
-  border-width: 1.5px;
-  box-shadow: none !important;
-  transition: transform 0.16s var(--ease-bouncy), background-color 0.14s ease, border-color 0.14s ease;
-}
-.btn:hover:not(:disabled) {
-  transform: translateY(-0.5px);
-  box-shadow: none !important;
-}
-.btn:active:not(:disabled) {
-  transform: scale(0.975);
-  box-shadow: none !important;
-}
-.btn-primary {
-  background: var(--primary);
-  box-shadow: none !important;
-}
-.btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
-  box-shadow: none !important;
-}
-.btn-record {
-  background: var(--primary);
-  color: #1A110E;
-  font-weight: 700;
-  box-shadow: none !important;
-}
-body.theme-light .btn-record { color: #FFFFFF; }
-.btn-record:hover:not(:disabled) {
-  background: var(--primary-hover);
-  box-shadow: none !important;
-}
-
-/* Pure Flat Squircle Cards — crisp tonal fill + clean hairline border, zero shadows */
-.card {
-  border-radius: var(--radius-xl);
-  border-width: 1.5px;
-  box-shadow: none !important;
-}
-.rec-bar {
-  border-radius: var(--radius-pill);
-  padding: 9px 14px;
-}
-
-/* Flat Capsule Tabs */
-.segmented {
-  border-radius: var(--radius-pill);
-  padding: 4px;
-  border-width: 1.5px;
-}
-.seg-btn {
-  border-radius: var(--radius-pill);
-  padding: 5px 14px;
-  transition: all 0.16s var(--ease-bouncy);
-}
-.seg-btn.active {
-  background: var(--bg-surface);
-  color: var(--primary);
-  border-color: var(--border);
-  box-shadow: none !important;
-}
-
-/* Flat Sidebar Nav Pills */
-.nav-item {
-  border-radius: var(--radius-pill);
-  padding: 8px 12px;
-  transition: transform 0.16s var(--ease-bouncy), background-color 0.14s ease, color 0.14s ease;
-}
-.nav-item:hover { transform: translateX(2px); }
-.nav-item.active {
-  border-width: 1.5px;
-  border-color: var(--border-strong);
-  box-shadow: none !important;
-}
-.nav-item.active::before {
-  display: none;
-}
-
-/* Flat Squishy Switch */
-.switch {
-  width: 42px;
-  height: 24px;
-  border: 1.5px solid transparent;
-}
-.switch::after {
-  width: 18px;
-  height: 18px;
-  top: 1.5px;
-  left: 2px;
-  box-shadow: none !important;
-  transition: transform 0.26s var(--ease-bouncy);
-}
-.switch.on::after { transform: translateX(18px); }
-
-/* Funky Squircle Speaker Avatars */
-.avatar {
-  border-radius: 11px;
-  transform: rotate(-3deg);
-  transition: transform 0.18s var(--ease-bouncy);
-}
-.turn-row:hover .avatar { transform: rotate(2deg) scale(1.06); }
-
-/* Flat Inputs & Palette Cards */
-.input, .select, .textarea {
-  border-radius: var(--radius-md);
-  border-width: 1.5px;
-}
-.search-box {
-  border-radius: var(--radius-pill);
-  border-width: 1.5px;
-  padding: 7px 12px;
-}
-.palette-card, .choice-card, .provider-card {
-  border-radius: var(--radius-lg);
-  border-width: 1.5px;
-  box-shadow: none !important;
-  transition: transform 0.16s var(--ease-bouncy), border-color 0.14s ease, background-color 0.14s ease;
-}
-.palette-card:hover, .choice-card:hover { transform: translateY(-1px); }
-
-/* Nano Glass Bar — True translucent Win11 Acrylic frosted glass, flush corners, zero overflow */
-.mini-shell {
-  padding: 0 !important;
-}
-.mini-pill {
-  border-radius: 8px !important;
-  border: none !important;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.50), inset 0 0 0 1px rgba(255, 255, 255, 0.28) !important;
-  padding: 0 12px !important;
-  gap: 8px !important;
-  background: var(--glass-bg) !important;
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-}
-body.theme-dark .mini-pill {
-  box-shadow: inset 0 1px 0 rgba(255, 230, 215, 0.18), inset 0 0 0 1px rgba(255, 224, 208, 0.14) !important;
-}
-.mini-pill::before {
-  display: none !important;
-}
-.mini-pill .btn-record, .mini-pill .btn-stop {
-  height: 28px;
-  padding: 0 12px;
-  font-size: 11.5px;
-  box-shadow: none !important;
-}
-.mini-pill .mini-icon-circle {
-  width: 24px;
-  height: 24px;
-  background: rgba(255, 255, 255, 0.55);
-}
-body.theme-dark .mini-pill .mini-icon-circle {
-  background: rgba(255, 255, 255, 0.10);
-}
-.mini-pill .mini-src-chip {
-  background: rgba(255, 255, 255, 0.42);
-}
-body.theme-dark .mini-pill .mini-src-chip {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-/* Flat Empty Hero Accent Badge */
-.waffle-hero-badge {
-  width: 68px;
-  height: 68px;
-  border-radius: 22px;
-  background: var(--primary-soft);
-  border: 1.5px solid var(--border);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: none !important;
+  gap: 7px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text);
+  font-weight: 550;
+  white-space: nowrap;
+  transition: transform 0.16s var(--ease-bouncy);
 }
-.meeting-row.active, .cal-grid-wrap, .cal-event:hover, .toast, .onboard-modal, .dot.on {
-  box-shadow: none !important;
+.btn:hover:not(:disabled) { background: var(--bg-hover); }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-sm { height: 28px; padding: 0 11px; font-size: 12.5px; }
+.btn-primary { background: var(--primary); border-color: transparent; color: var(--on-primary); font-weight: 650; }
+.btn-primary:hover:not(:disabled) { background: var(--base-1); }
+.btn-matcha { background: var(--matcha); border-color: transparent; color: var(--ink-inv); font-weight: 650; }
+.btn-matcha:hover:not(:disabled) { background: var(--matcha); }
+.btn-stop { background: var(--text); border-color: transparent; color: var(--ink-inv); font-weight: 650; }
+.btn-stop:hover:not(:disabled) { background: var(--text-2); }
+.btn-quiet, .ui-btn-ghost { background: transparent; border-color: transparent; color: var(--text-2); }
+.btn-quiet:hover:not(:disabled) { color: var(--text); }
+.icon-btn { width: 28px; height: 28px; display: inline-grid; place-items: center; flex-shrink: 0; border-radius: var(--radius-sm); color: var(--text-2); }
+.icon-btn:hover { background: var(--bg-hover); color: var(--text); }
+.icon-btn.danger:hover { background: var(--berry-soft); color: var(--berry); }
+.link { color: var(--primary-ink); text-decoration: underline; text-underline-offset: 2px; }
+
+.segmented { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--bg-subtle); }
+.seg-btn { height: 24px; padding: 0 12px; border-radius: 999px; color: var(--text-2); }
+.seg-btn:hover { color: var(--text); }
+.seg-btn.active { background: var(--bg-surface); color: var(--text); font-weight: 600; }
+body.theme-dark .seg-btn.active { background: var(--border-strong); }
+
+/* Fields */
+.input, .select, .textarea {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text);
 }
+.input::placeholder, .textarea::placeholder, .notes-area::placeholder, .search-box input::placeholder { color: var(--text-3); }
+.input:focus, .select:focus, .textarea:focus { outline: 0; border-color: var(--primary); box-shadow: 0 0 0 3px var(--ring); }
+.select option, .select optgroup { background: #FFFFFF; color: #211714; }
+body.theme-dark .select option, body.theme-dark .select optgroup { background: #231C19; color: #FDF6F2; }
+
+.toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 8px 0; }
+.toggle-row small { display: block; }
+.switch-label { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
+.switch { position: relative; width: 34px; height: 20px; flex-shrink: 0; border-radius: 99px; background: var(--text-3); }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #FFFFFF; transition: transform 0.22s var(--ease-bouncy); }
+.switch.on { background: var(--primary); }
+.switch.on::after { transform: translateX(14px); }
+
+/* Groups */
+.card { padding: 16px 18px; border-radius: var(--radius-lg); border: 1px solid var(--border); background: var(--bg-surface); }
+.card > h3, .card > .card-head { margin-bottom: 10px; }
+.palette-card, .choice-card { width: 100%; padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-strong); background: var(--bg-surface); cursor: pointer; }
+.palette-card:hover, .choice-card:hover { background: var(--bg-hover); }
+.palette-card.active, .choice-card.active { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 0 0 1px var(--primary); }
+.section-micro { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.pill { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 550; background: var(--bg-subtle); color: var(--text-2); }
+.pill-matcha { background: var(--matcha-soft); color: var(--matcha); }
+.pill-berry { background: var(--berry-soft); color: var(--berry); }
+.waffle-hero-badge { display: inline-grid; place-items: center; border-radius: var(--radius-lg); background: var(--primary-soft); }
 "#
 }
 
-/// Complete Rust-generated design system stylesheet (palette tokens + funky component primitives).
+/// Complete Rust-generated design system stylesheet (palette tokens + shared components).
 pub fn render_design_system_css() -> String {
     let mut out = render_theme_tokens_css();
-    out.push_str(render_funky_components_css());
+    out.push_str(render_components_css());
     out
 }
 
@@ -755,6 +654,35 @@ pub fn empty_hero(title: &str, subtitle: &str, actions_html: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn luminance(color: &str) -> f64 {
+        let rgb: Vec<f64> = match color.strip_prefix('#') {
+            Some(hex) => (0..3).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap() as f64).collect(),
+            None => color["rgba(".len()..].split(',').take(3).map(|v| v.trim().parse().unwrap()).collect(),
+        };
+        let lin = |v: f64| if v <= 10.31475 { v / 255.0 / 12.92 } else { ((v / 255.0 + 0.055) / 1.055).powf(2.4) };
+        0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2])
+    }
+
+    fn contrast(a: &str, b: &str) -> f64 {
+        let (x, y) = (luminance(a), luminance(b));
+        (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    }
+
+    #[test]
+    fn text_meets_wcag_aa_on_every_palette() {
+        for p in coolors_palettes() {
+            for (text, back) in [
+                (p.l_text_2, p.l_sidebar), (p.l_text_3, p.l_canvas), (p.l_text_3, p.l_sidebar), (p.l_ink, p.l_canvas),
+                (p.l_text, p.l_base_2), (p.l_contrast_ok, p.l_canvas), (p.l_contrast_rec, p.l_surface),
+                (p.d_text_2, p.d_surface), (p.d_text_3, p.d_surface), (p.d_text_3, p.d_canvas), (p.d_base_1, p.d_surface),
+                ("#1A110E", p.d_base_2), (p.d_contrast_ok, p.d_surface),
+            ] {
+                let ratio = contrast(text, back);
+                assert!(ratio >= 4.5, "{}: {} on {} is only {:.2}", p.id, text, back, ratio);
+            }
+        }
+    }
 
     #[test]
     fn renders_coolors_tokens_and_rust_shadcn_mui_components() {

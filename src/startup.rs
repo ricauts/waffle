@@ -64,44 +64,55 @@ pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
     }
 }
 
+/// Auto-reset event a second launch signals so the running instance opens its own window.
+#[cfg(target_os = "windows")]
+unsafe fn show_event() -> windows_sys::Win32::Foundation::HANDLE {
+    let name: Vec<u16> = "Local\\WaffleMeetingAppShow\0".encode_utf16().collect();
+    windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 0, 0, name.as_ptr())
+}
+
 #[cfg(target_os = "windows")]
 unsafe fn wake_existing_waffle_window() {
-    use std::ffi::OsString;
-    use std::os::windows::ffi::OsStringExt;
-    use windows_sys::Win32::Foundation::{BOOL, HWND, LPARAM};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, GetWindowTextLengthW, GetWindowTextW, SetForegroundWindow, ShowWindow,
-        SW_RESTORE, SW_SHOW,
-    };
+    use windows_sys::Win32::System::Threading::SetEvent;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
+    // Only the process the user just started may hand over the foreground.
+    AllowSetForegroundWindow(ASFW_ANY);
+    let event = show_event();
+    SetEvent(event);
+    windows_sys::Win32::Foundation::CloseHandle(event);
+}
 
-    unsafe extern "system" fn cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
-        let len = GetWindowTextLengthW(hwnd);
-        if len > 0 && len < 256 {
-            let mut buf = vec![0u16; (len + 1) as usize];
-            let n = GetWindowTextW(hwnd, buf.as_mut_ptr(), buf.len() as i32);
-            if n > 0 {
-                let title = OsString::from_wide(&buf[..n as usize]).to_string_lossy().into_owned();
-                if title.starts_with("Waffle —") || title == "Waffle" {
-                    ShowWindow(hwnd, SW_SHOW);
-                    ShowWindow(hwnd, SW_RESTORE);
-                    SetForegroundWindow(hwnd);
-                    return 0;
-                }
-            }
+/// Call `on_show` every time the user starts Waffle again while it is running.
+pub fn on_second_launch(on_show: impl Fn() + Send + 'static) {
+    #[cfg(target_os = "windows")]
+    std::thread::spawn(move || unsafe {
+        use windows_sys::Win32::System::Threading::{WaitForSingleObject, INFINITE};
+        let event = show_event();
+        while WaitForSingleObject(event, INFINITE) == 0 {
+            on_show();
         }
-        1
-    }
-    EnumWindows(Some(cb), 0);
+    });
+    #[cfg(not(target_os = "windows"))]
+    let _ = on_show;
 }
 
 /// Check if Waffle is registered to launch automatically at Windows login.
 pub fn is_run_at_startup() -> bool {
     #[cfg(target_os = "windows")]
     {
-        let out = hidden_powershell(
-            r#"if (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name 'Waffle' -ErrorAction SilentlyContinue) { 'YES' } else { 'NO' }"#,
-        );
-        out.map(|s| s.trim() == "YES").unwrap_or(false)
+        use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_SZ};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        unsafe {
+            RegGetValueW(
+                HKEY_CURRENT_USER,
+                wide(r"Software\Microsoft\Windows\CurrentVersion\Run").as_ptr(),
+                wide("Waffle").as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            ) == 0
+        }
     }
     #[cfg(not(target_os = "windows"))]
     {

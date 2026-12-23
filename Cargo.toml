@@ -1,6 +1,6 @@
 [package]
 name = "waffle"
-version = "0.6.6"
+version = "0.7.0"
 edition = "2021"
 description = "Waffle — Open-source, pure-Rust Windows meeting recorder, BYOK/local real-time transcriber, glass UI & Teams calendar"
 
@@ -29,28 +29,47 @@ urlencoding = "2.1"
 # Serialization, timestamps, IDs, file dialogs
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+pulldown-cmark = { version = "0.12", default-features = false, features = ["html"] }
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
 rfd = "0.15"
 anyhow = "1"
+whatlang = "0.16"
+
+# Runs the small voiceprint model (pure Rust; only the operations it uses are linked in)
+rten = { version = "0.28", default-features = false, features = ["onnx_format"] }
+rten-tensor = "0.28"
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.5"
 windows = { version = "0.58", features = [
+    "Foundation_Numerics",
+    "System",
+    "UI_Composition",
+    "UI_Composition_Desktop",
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_System_Com",
     "Win32_System_Power",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
+    "Win32_System_WinRT",
+    "Win32_System_WinRT_Composition",
     "Win32_UI_Accessibility",
     "Win32_UI_WindowsAndMessaging",
 ] }
 windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_UI_Controls",
     "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Registry",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",
     "Win32_Foundation",

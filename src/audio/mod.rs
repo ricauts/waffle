@@ -1,7 +1,9 @@
+pub mod archive;
 pub mod codec;
 pub mod dsp;
 pub mod vad;
 
+use crate::audio::archive::StereoArchive;
 use crate::audio::dsp::{compute_rms, MonoResampler, TARGET_SAMPLE_RATE};
 use crate::audio::vad::{SmartVadChunker, SpeechChunk};
 use crate::models::{AppConfig, AudioChannel, AudioDeviceList, CaptureMode, PipelineEvent};
@@ -67,7 +69,7 @@ pub struct CaptureSession {
     mic_vad: Arc<Mutex<SmartVadChunker>>,
     sys_vad: Arc<Mutex<SmartVadChunker>>,
     audio_tx: mpsc::UnboundedSender<AudioPipelineMessage>,
-    wav_writer: Option<Arc<Mutex<hound::WavWriter<std::io::BufWriter<std::fs::File>>>>>,
+    wav_writer: Option<Arc<Mutex<StereoArchive>>>,
 }
 
 impl CaptureSession {
@@ -103,13 +105,7 @@ impl CaptureSession {
             if let Some(parent) = path.parent() {
                 let _ = std::fs::create_dir_all(parent);
             }
-            let spec = hound::WavSpec {
-                channels: 1,
-                sample_rate: TARGET_SAMPLE_RATE,
-                bits_per_sample: 16,
-                sample_format: hound::SampleFormat::Int,
-            };
-            match hound::WavWriter::create(&path, spec) {
+            match StereoArchive::create(&path) {
                 Ok(w) => Some(Arc::new(Mutex::new(w))),
                 Err(e) => {
                     let _ = ui_tx.send(PipelineEvent::StatusMessage(format!(
@@ -246,10 +242,8 @@ impl CaptureSession {
             }
         }
         if let Some(writer_arc) = self.wav_writer.take() {
-            if let Ok(mutex) = Arc::try_unwrap(writer_arc) {
-                if let Ok(writer) = mutex.into_inner() {
-                    let _ = writer.finalize();
-                }
+            if let Ok(mut archive) = writer_arc.lock() {
+                archive.finish();
             }
         }
         self.elapsed_ms()
@@ -296,7 +290,7 @@ fn spawn_channel_stream(
     echo_suppression: bool,
     audio_tx: mpsc::UnboundedSender<AudioPipelineMessage>,
     ui_tx: mpsc::UnboundedSender<PipelineEvent>,
-    wav_writer: Option<Arc<Mutex<hound::WavWriter<std::io::BufWriter<std::fs::File>>>>>,
+    wav_writer: Option<Arc<Mutex<StereoArchive>>>,
 ) -> Result<Stream> {
     let supported = match channel {
         AudioChannel::Mic => device.default_input_config()?,
@@ -345,6 +339,12 @@ fn spawn_channel_stream(
                 return;
             }
 
+            if let Some(archive) = &wav_writer {
+                if let Ok(mut a) = archive.lock() {
+                    a.push(channel, elapsed_ms, &mono_16k);
+                }
+            }
+
             let rms = compute_rms(&mono_16k);
             match channel {
                 AudioChannel::Mic => mic_rms_bits.store(rms.to_bits(), Ordering::Relaxed),
@@ -370,13 +370,6 @@ fn spawn_channel_stream(
                     speech_ms_acc += f.speech_ms_delta;
                     silence_ms_acc += f.silence_ms_delta;
                     if let Some(pcm_i16) = f.voiced_frame_i16 {
-                        if let Some(ref writer_arc) = wav_writer {
-                            if let Ok(mut w) = writer_arc.lock() {
-                                for &s in &pcm_i16 {
-                                    let _ = w.write_sample(s);
-                                }
-                            }
-                        }
                         let _ = audio_tx.send(AudioPipelineMessage::VoicedFrame {
                             channel,
                             wall_ms: elapsed_ms,
