@@ -15,10 +15,7 @@
   <a href="#next-to-other-apps">Next to other apps</a>
 </p>
 
-<p align="center">
-  <a href="docs/media/waffle.mp4"><img src="docs/media/waffle-preview.webp" width="880" alt="A short preview of the Waffle film: any call, any voice, any language, any AI, with no bot, no account, no cloud and no bill. Click to watch it with sound."></a><br/>
-  <a href="docs/media/waffle.mp4">Watch the film, 32 seconds with sound</a>
-</p>
+https://github.com/user-attachments/assets/fb5bbb68-7eb2-4a1a-8518-99cdca4ba154
 
 ## Why Waffle
 
