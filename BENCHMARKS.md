@@ -7,7 +7,7 @@ Measured in December 2026 on one laptop: AMD Ryzen AI 9 HX 370 (12 cores), Radeo
 Each model transcribed about 5 minutes of recorded speech per language, one phrase at a time, the way Waffle uses it in a meeting. The language was left on automatic.
 
 - **Time** is for a 12-second phrase. Waffle waits for a pause, then shows the phrase after about this long.
-- **Memory** is the peak of the speech process, model file included. It comes on top of the app itself.
+- **Memory** is the peak of the speech process, model file included. It comes on top of the app itself. Task Manager's Memory column shows far less, because it leaves out the model file: about 140 to 230 MB for Cohere Transcribe 2 while it writes.
 - **Wrong words** are per 100 spoken. Lower is better.
 
 ### On the processor (what Waffle uses by default)
@@ -46,7 +46,7 @@ It takes the first model on this list that knows every language you picked:
 3. **Qwen3-ASR 0.6B**: 30 languages, including Hindi, Thai and Indonesian.
 4. **Whisper Large v3 Turbo**: about 100 languages, but slow without a graphics chip.
 
-Choose Cohere Transcribe 2 yourself if accuracy matters more than memory: it had the lowest average error here.
+For the 14 languages of the first one, Waffle also recommends **Cohere Transcribe 2**. It had the lowest average error here, but takes about twice the time and memory. The fast one is chosen until you pick the other.
 
 ### Limits of this test
 

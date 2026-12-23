@@ -40,7 +40,7 @@
     guide: false,     // setup reopened from Settings
     obStep: 0,        // index into OB_STEPS
     obStt: 'offline', // offline | cloud
-    obModel: '',      // plugin id of the chosen speech model, '' for the recommended one
+    obModel: '',      // plugin id of the chosen speech model, or '' and 'accurate' for the recommended ones
     obAdvanced: false,
     allLanguages: false, // every spoken language listed, not only the common ones
     openModel: '',    // speech model whose details are shown
@@ -1355,6 +1355,13 @@
     </div>`;
   };
 
+  // Two models are recommended when the accurate one knows every language the person picked.
+  const speechBadge = (id) => {
+    const label = id === S.accurate_speech ? 'Recommended: accurate'
+      : id !== S.recommended_speech ? '' : S.accurate_speech ? 'Recommended: fast' : 'Recommended';
+    return label && `<span class="pill pill-matcha">${label}</span>`;
+  };
+
   // In setup the button only chooses; in Settings it switches at once.
   const speechRow = (p, choosing) => {
     const info = p.speech;
@@ -1372,7 +1379,7 @@
     return `<div class="model-row ${chosen ? 'active' : ''}">
       <div class="model-line">
         <button class="model-name" aria-expanded="${open}" onclick="W.openModel('${esc(p.id)}')">
-          <span><strong translate="no">${esc(info?.title || p.name)}</strong>${S.recommended_speech === p.id ? '<span class="pill pill-matcha">Recommended</span>' : ''}</span>
+          <span><strong translate="no">${esc(info?.title || p.name)}</strong>${speechBadge(p.id)}</span>
           <small>${about}</small>
         </button>
         <span class="num">${esc(p.size_label)}</span>
@@ -1462,30 +1469,36 @@
       </div>
       ${spokenChips()}`;
 
-  const obModelId = () => ui.obModel || S.recommended_speech;
+  // The recommended ones follow the languages, which can still change.
+  const obModelId = () => (ui.obModel === 'accurate' ? S.accurate_speech : ui.obModel) || S.recommended_speech;
 
   const obSpeech = () => {
     const c = S.config;
     const field = OB_STT_KEYS[ui.obCloud];
-    const p = plugin(S.recommended_speech);
-    const on = ui.obStt === 'offline' && obModelId() === p.id;
-    const wrong = mistakes(p);
     const fact = (value, label) => `<span><strong>${value}</strong><small>${label}</small></span>`;
-    return `
-      <div>
-        <h2>Choose a speech model</h2>
-        <p>It writes down what is said. It runs on this computer, so audio never leaves your PC.</p>
-      </div>
-      <button class="choice-card pick ${on ? 'active' : ''}" role="radio" aria-checked="${on}" onclick="W.setObModel('')">
-        <span class="pick-head"><span translate="no">${esc(p.speech.title)}</span><span class="pill pill-matcha">Recommended</span></span>
-        <small>Best fit for ${esc(joinNames(c.spoken_languages))}</small>
+    const pick = (id, about) => {
+      const p = plugin(id);
+      const on = ui.obStt === 'offline' && obModelId() === id;
+      const wrong = mistakes(p);
+      return `<button class="choice-card pick ${on ? 'active' : ''}" role="radio" aria-checked="${on}" onclick="W.setObModel('${id === S.accurate_speech ? 'accurate' : ''}')">
+        <span class="pick-head"><span translate="no">${esc(p.speech.title)}</span>${speechBadge(id)}</span>
+        <small>${about}</small>
         <span class="pick-facts">
           ${fact(esc(p.size_label), p.installed ? 'installed' : 'to download')}
           ${fact(seconds(p.speech.phrase_ms), 'to write 12 s of speech')}
           ${wrong ? fact(wrong[1], 'wrong words per 100') : ''}
           ${fact(`${p.speech.memory_mb} MB`, 'memory while listening')}
         </span>
-      </button>
+      </button>`;
+    };
+    return `
+      <div>
+        <h2>Choose a speech model</h2>
+        <p>It writes down what is said. It runs on this computer, so audio never leaves your PC.</p>
+      </div>
+      ${S.accurate_speech
+        ? pick(S.accurate_speech, 'Fewer mistakes, but slower and takes more memory') + pick(S.recommended_speech, 'Fast and light, but makes a few more mistakes')
+        : pick(S.recommended_speech, `Best fit for ${esc(joinNames(c.spoken_languages))}`)}
       <small>Another 127 MB runs the model and tells apart people who share one microphone.</small>
       <button class="disclosure" aria-expanded="${ui.obAdvanced}" onclick="W.toggleObAdvanced()">${ui.obAdvanced ? IC.down : IC.right}<span>Advanced settings</span></button>
       ${ui.obAdvanced ? `<div class="advanced">
@@ -1786,7 +1799,7 @@
       ui.obStt = OB_STT_KEYS[c.provider] ? 'cloud' : 'offline';
       if (OB_STT_KEYS[c.provider]) ui.obCloud = c.provider;
       ui.obModel = activeSpeech()?.installed ? activeSpeech().id : '';
-      ui.obAdvanced = ui.obStt === 'cloud' || Boolean(ui.obModel && ui.obModel !== S.recommended_speech);
+      ui.obAdvanced = ui.obStt === 'cloud' || Boolean(ui.obModel && ![S.recommended_speech, S.accurate_speech].includes(ui.obModel));
       ui.aiOpen = null;
       render();
     },

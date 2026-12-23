@@ -103,6 +103,18 @@ pub fn plugin_catalog() -> Vec<PluginSpec> {
         },
         // Speech models for transcribe.cpp. Facts about each one are in speech_models.rs.
         PluginSpec {
+            id: "cohere-2",
+            name: "Cohere Transcribe 2",
+            category: PluginCategory::LocalSpeechModel,
+            size_label: "1.4 GB",
+            description: "",
+            install_rel_path: "models/speech/cohere-transcribe-2.0-Q4_K_M.gguf",
+            verify_rel_file: "models/speech/cohere-transcribe-2.0-Q4_K_M.gguf",
+            source: PluginSource::DirectFile {
+                url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q4_K_M.gguf",
+            },
+        },
+        PluginSpec {
             id: "cohere-nano",
             name: "Cohere Transcribe 2 Nano",
             category: PluginCategory::LocalSpeechModel,
@@ -148,18 +160,6 @@ pub fn plugin_catalog() -> Vec<PluginSpec> {
             verify_rel_file: "models/speech/whisper-large-v3-turbo-Q5_K_M.gguf",
             source: PluginSource::DirectFile {
                 url: "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/main/whisper-large-v3-turbo-Q5_K_M.gguf",
-            },
-        },
-        PluginSpec {
-            id: "cohere-2",
-            name: "Cohere Transcribe 2",
-            category: PluginCategory::LocalSpeechModel,
-            size_label: "1.4 GB",
-            description: "",
-            install_rel_path: "models/speech/cohere-transcribe-2.0-Q4_K_M.gguf",
-            verify_rel_file: "models/speech/cohere-transcribe-2.0-Q4_K_M.gguf",
-            source: PluginSource::DirectFile {
-                url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q4_K_M.gguf",
             },
         },
         PluginSpec {

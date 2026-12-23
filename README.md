@@ -37,7 +37,7 @@ The first time it opens, Waffle asks for four things:
 
 1. **Your language.** The app is available in English, Spanish, Portuguese and French.
 2. **The languages you speak in meetings.** Pick as many as you like.
-3. **A speech model.** Waffle recommends one that knows your languages and downloads it.
+3. **A speech model.** Waffle recommends one that knows your languages and downloads it. For 14 languages you choose between a fast one and a more accurate one.
 4. **An AI for summaries, if you want one.** You can skip this.
 
 Then press **Record**. Waffle checks for new versions when it opens, and updates when you click the update button.
@@ -113,11 +113,11 @@ Those services do things Waffle does not, such as Mac and phone apps and shared 
 
 | Model | Best for | Download | 12 s of speech | Memory |
 |---|---|---:|---:|---:|
-| **Cohere Transcribe 2 Nano** | Most people: 14 languages | 528 MB | 0.4 s | 785 MB |
+| **Cohere Transcribe 2** | Recommended for accuracy: 14 languages | 1.4 GB | 1.1 s | 1.6 GB |
+| **Cohere Transcribe 2 Nano** | Recommended for speed: 14 languages, a few more mistakes | 528 MB | 0.4 s | 785 MB |
 | Parakeet Ultra | 25 European languages | 486 MB | 0.4 s | 1.0 GB |
 | Qwen3-ASR 0.6B | 30 languages, many Asian | 850 MB | 1.2 s | 1.4 GB |
 | Whisper Large v3 Turbo | About 100 languages | 620 MB | 3.2 s | 0.8 GB |
-| Cohere Transcribe 2 | Accuracy | 1.4 GB | 1.1 s | 1.6 GB |
 
 Qwen3-ASR 1.7B, Whisper Large v3 and the smaller Whisper models are there too. Times are for a laptop processor.
 

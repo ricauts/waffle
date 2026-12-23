@@ -332,6 +332,10 @@ Which languages do you speak in meetings? | ¿Qué idiomas hablas en las reunion
 Pick every one you use. Waffle recommends a speech model that knows them. | Elige todos los que uses. Waffle te recomienda un modelo de voz que los conozca. | Escolha todos os que você usa. O Waffle recomenda um modelo de fala que os conheça. | Choisissez toutes celles que vous utilisez. Waffle recommande un modèle vocal qui les connaît.
 Choose a speech model | Elige un modelo de voz | Escolha um modelo de fala | Choisissez un modèle vocal
 It writes down what is said. It runs on this computer, so audio never leaves your PC. | Escribe lo que se dice. Funciona en este computador, así que el audio nunca sale de tu PC. | Ele escreve o que é dito. Roda neste computador, então o áudio nunca sai do seu PC. | Il écrit ce qui est dit. Il fonctionne sur cet ordinateur : l’audio ne quitte jamais votre PC.
+Recommended: accurate | Recomendado: preciso | Recomendado: preciso | Recommandé : précis
+Recommended: fast | Recomendado: rápido | Recomendado: rápido | Recommandé : rapide
+Fewer mistakes, but slower and takes more memory | Menos errores, pero es más lento y usa más memoria | Menos erros, mas é mais lento e usa mais memória | Moins d’erreurs, mais plus lent et plus gourmand en mémoire
+Fast and light, but makes a few more mistakes | Rápido y liviano, pero comete algunos errores más | Rápido e leve, mas comete alguns erros a mais | Rapide et léger, mais fait un peu plus d’erreurs
 Best fit for {} | La mejor opción para {} | A melhor opção para {} | Le plus adapté pour : {}
 installed | instalado | instalado | installé
 to download | por descargar | para baixar | à télécharger

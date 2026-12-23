@@ -770,6 +770,7 @@ impl CoreState {
             "speech_tests": self.speech_tests,
             "speech_testing": self.speech_testing,
             "recommended_speech": crate::speech_models::recommended(&self.config.spoken_languages).id,
+            "accurate_speech": crate::speech_models::recommended_accurate(&self.config.spoken_languages).map(|m| m.id),
             "ai_busy": self.ai_busy,
             "chat": self.chat,
             "ai_summary_html": sel_id

@@ -132,6 +132,12 @@ pub fn recommended(spoken: &[String]) -> &'static SpeechInfo {
         .unwrap_or(&SPEECH_MODELS[0])
 }
 
+/// The model that makes the fewest mistakes, when it knows every one of these languages. It is slower
+/// and takes more memory, so it is suggested next to `recommended`, not instead of it.
+pub fn recommended_accurate(spoken: &[String]) -> Option<&'static SpeechInfo> {
+    speech_info("cohere-2").filter(|m| spoken.iter().all(|l| m.languages.contains(&l.as_str())))
+}
+
 /// The engine that runs a model file.
 pub fn engine_id(model_file: &str) -> &'static str {
     if model_file.ends_with(".gguf") {
@@ -348,6 +354,15 @@ mod tests {
         assert_eq!(pick(&["en", "ca"]), "whisper-turbo-gguf");
         assert_eq!(pick(&["ru", "ja"]), "qwen-asr-small"); // neither Cohere nor Parakeet knows both
         assert_eq!(pick(&["xx"]), "whisper-turbo-gguf");
+    }
+
+    #[test]
+    fn suggests_the_accurate_model_only_for_languages_it_knows() {
+        let accurate = |langs: &[&str]| {
+            recommended_accurate(&langs.iter().map(|l| l.to_string()).collect::<Vec<_>>()).map(|m| m.id)
+        };
+        assert_eq!(accurate(&["es", "en"]), Some("cohere-2"));
+        assert_eq!(accurate(&["en", "ru"]), None);
     }
 
     #[test]
