@@ -159,7 +159,6 @@ To | Hasta | Até | Au
 Add sample week | Agregar semana de ejemplo | Adicionar semana de exemplo | Ajouter une semaine d’exemple
 Active | Activo | Ativo | Actif
 Installed | Instalado | Instalado | Installé
-Downloading... | Descargando… | Baixando… | Téléchargement…
 Downloading | Descargando | Baixando | Téléchargement
 Starting… | Iniciando… | Iniciando… | Démarrage…
 {} of {} MB | {} de {} MB | {} de {} MB | {} sur {} Mo
@@ -184,15 +183,11 @@ Key needed | Falta la clave | Falta a chave | Clé requise
 Loading... | Cargando… | Carregando… | Chargement…
 Save and load models | Guardar y cargar modelos | Salvar e carregar modelos | Enregistrer et charger les modèles
 AI model | Modelo de IA | Modelo de IA | Modèle d’IA
-Check for connected plans | Buscar planes conectados | Procurar planos conectados | Chercher les abonnements connectés
 Provider | Proveedor | Provedor | Fournisseur
-{} (connected) | {} (conectado) | {} (conectado) | {} (connecté)
 Custom OpenAI-Compatible Endpoint | Otro servicio compatible con OpenAI | Outro serviço compatível com OpenAI | Autre service compatible OpenAI
-Custom OpenAI-Compatible LLM | Otro servicio compatible con OpenAI | Outro serviço compatível com OpenAI | Autre service compatible OpenAI
 Demo / Dry-Run (No API Key) | Demostración (sin clave) | Demonstração (sem chave) | Démonstration (sans clé)
 Model ID | ID del modelo | ID do modelo | Identifiant du modèle
 Nothing leaves this computer. A summary takes seconds for a short meeting and a few minutes for a long one. | Nada sale de este computador. Un resumen tarda segundos en una reunión corta y unos minutos en una larga. | Nada sai deste computador. Um resumo leva segundos numa reunião curta e alguns minutos numa longa. | Rien ne quitte cet ordinateur. Un résumé prend quelques secondes pour une réunion courte et quelques minutes pour une longue.
-Offline models | Modelos sin internet | Modelos sem internet | Modèles hors ligne
 What AI does | Qué hace la IA | O que a IA faz | Ce que fait l’IA
 Name meetings automatically | Nombrar reuniones automáticamente | Nomear reuniões automaticamente | Nommer les réunions automatiquement
 When you stop, the start of the transcript is sent to the model above | Al detener, el inicio de la transcripción se envía al modelo de arriba | Ao parar, o início da transcrição é enviado ao modelo acima | À l’arrêt, le début de la transcription est envoyé au modèle ci-dessus
@@ -205,6 +200,13 @@ Share the meetings folder | Compartir la carpeta de reuniones | Compartilhar a p
 Lets the Claude and Antigravity apps read your other meetings | Permite que las apps de Claude y Antigravity lean tus otras reuniones | Permite que os apps Claude e Antigravity leiam suas outras reuniões | Autorise les apps Claude et Antigravity à lire vos autres réunions
 Waffle App | Aplicación Waffle | Aplicativo Waffle | Application Waffle
 Portable | Portátil | Portátil | Portable
+Update available | Hay una actualización | Atualização disponível | Mise à jour disponible
+Update and restart | Actualizar y reiniciar | Atualizar e reiniciar | Mettre à jour et redémarrer
+Stop recording to update | Detén la grabación para actualizar | Pare a gravação para atualizar | Arrêtez pour mettre à jour
+Stop the recording before updating. | Detén la grabación antes de actualizar. | Pare a gravação antes de atualizar. | Arrêtez l’enregistrement avant la mise à jour.
+Update | Actualizar | Atualizar | Mettre à jour
+Later | Más tarde | Mais tarde | Plus tard
+Waffle {}, you have {} | Waffle {}, tienes la {} | Waffle {}, você tem a {} | Waffle {}, vous avez la {}
 Updating... | Actualizando… | Atualizando… | Mise à jour…
 Checking... | Buscando… | Verificando… | Vérification…
 Check for updates | Buscar actualizaciones | Procurar atualizações | Rechercher des mises à jour
@@ -250,7 +252,26 @@ Forever | Siempre | Sempre | Toujours
 Speech | Voz | Fala | Voix
 AI | IA | IA | IA
 App and audio | Aplicación y audio | Aplicativo e áudio | Application et audio
-{} saved | {} guardados | {} salvos | {} enregistrés
+Nothing saved yet. Write a summary for a meeting, or tell Waffle something below. | Aún no hay nada guardado. Escribe el resumen de una reunión o dile algo a Waffle abajo. | Nada salvo ainda. Escreva o resumo de uma reunião ou diga algo ao Waffle abaixo. | Rien d’enregistré. Rédigez le résumé d’une réunion ou dites quelque chose à Waffle ci-dessous.
+Nothing in memory matches. | Nada en la memoria coincide. | Nada na memória corresponde. | Rien ne correspond dans la mémoire.
+Tasks | Tareas | Tarefas | Tâches
+People | Personas | Pessoas | Personnes
+Topics | Temas | Assuntos | Sujets
+Done tasks | Tareas hechas | Tarefas feitas | Tâches terminées
+Open tasks | Tareas pendientes | Tarefas pendentes | Tâches en cours
+Show {} more | Mostrar {} más | Mostrar mais {} | Afficher {} de plus
+Undo last change | Deshacer el último cambio | Desfazer a última mudança | Annuler la dernière modification
+Forget | Olvidar | Esquecer | Oublier
+Type | Tipo | Tipo | Type
+Name | Nombre | Nome | Nom
+Send | Enviar | Enviar | Envoyer
+Save | Guardar | Salvar | Enregistrer
+Before: | Antes: | Antes: | Avant :
+Open the meeting | Abrir la reunión | Abrir a reunião | Ouvrir la réunion
+Tell Waffle what to remember, correct or forget | Dile a Waffle qué recordar, corregir u olvidar | Diga ao Waffle o que lembrar, corrigir ou esquecer | Dites à Waffle quoi retenir, corriger ou oublier
+Memory updated. | Memoria actualizada. | Memória atualizada. | Mémoire mise à jour.
+Nothing to change in memory. | No hay nada que cambiar en la memoria. | Nada a mudar na memória. | Rien à modifier dans la mémoire.
+Memory could not be saved: {} | No se pudo guardar la memoria: {} | Não foi possível salvar a memória: {} | Impossible d’enregistrer la mémoire : {}
 Person | Persona | Pessoa | Personne
 Decision | Decisión | Decisão | Décision
 Task | Tarea | Tarefa | Tâche
@@ -260,7 +281,6 @@ What should Waffle remember? | ¿Qué debe recordar Waffle? | O que o Waffle dev
 What to remember | Qué recordar | O que lembrar | À retenir
 Add | Agregar | Adicionar | Ajouter
 Search memory | Buscar en la memoria | Buscar na memória | Rechercher dans la mémoire
-Nothing saved yet. Write a summary for a meeting, or add something above. | Aún no hay nada guardado. Escribe el resumen de una reunión o agrega algo arriba. | Nada salvo ainda. Escreva o resumo de uma reunião ou adicione algo acima. | Rien d’enregistré. Rédigez le résumé d’une réunion ou ajoutez un élément ci-dessus.
 Run Benchmark | Ejecutar prueba | Executar teste | Lancer le test
 Run the benchmark | Ejecuta la prueba | Execute o teste | Lancez le test
 Check again | Comprobar de nuevo | Verificar de novo | Vérifier à nouveau
@@ -323,20 +343,11 @@ Use a cloud service instead | Usar un servicio en la nube | Usar um serviço na 
 Needs your own API key, and audio is sent to them. | Necesita tu propia clave de API y el audio se envía a ese servicio. | Precisa da sua própria chave de API, e o áudio é enviado a esse serviço. | Nécessite votre propre clé d’API, et l’audio est envoyé à ce service.
 Service | Servicio | Serviço | Service
 Paste your API key | Pega tu clave de API | Cole sua chave de API | Collez votre clé d’API
-Get a key at | Obtén una clave en | Obtenha uma chave em | Obtenez une clé sur
 Add an AI for summaries | Agrega una IA para los resúmenes | Adicione uma IA para os resumos | Ajoutez une IA pour les résumés
 Optional. It names your meetings, writes summaries and answers questions. Transcripts are sent to the one you choose. | Opcional. Nombra tus reuniones, escribe resúmenes y responde preguntas. Las transcripciones se envían a la que elijas. | Opcional. Ela dá nome às reuniões, escreve resumos e responde perguntas. As transcrições são enviadas à que você escolher. | Facultatif. Elle nomme vos réunions, rédige des résumés et répond aux questions. Les transcriptions sont envoyées à celle que vous choisissez.
 Uses your existing plan | Usa tu plan actual | Usa seu plano atual | Utilise votre abonnement actuel
-Runs on this computer | Funciona en este computador | Roda neste computador | Fonctionne sur cet ordinateur
 Offline model | Modelo sin internet | Modelo sem internet | Modèle hors ligne
-Use an API key | Usar una clave de API | Usar uma chave de API | Utiliser une clé d’API
-OpenRouter, Anthropic, OpenAI, Gemini or Groq | OpenRouter, Anthropic, OpenAI, Gemini o Groq | OpenRouter, Anthropic, OpenAI, Gemini ou Groq | OpenRouter, Anthropic, OpenAI, Gemini ou Groq
-Have a {} plan? | ¿Tienes un plan de {}? | Tem um plano do {}? | Vous avez un abonnement {} ?
-Install its command-line app, sign in once, then look again. | Instala su aplicación de línea de comandos, inicia sesión una vez y busca de nuevo. | Instale o aplicativo de linha de comando, entre uma vez e procure de novo. | Installez son application en ligne de commande, connectez-vous une fois, puis relancez la recherche.
-In PowerShell, run | En PowerShell, ejecuta | No PowerShell, execute | Dans PowerShell, lancez
 then | luego | depois | puis
-Copy the {} install command | Copiar el comando de instalación de {} | Copiar o comando de instalação do {} | Copier la commande d’installation de {}
-Look again | Buscar de nuevo | Procurar de novo | Relancer la recherche
 Ready | Listo | Pronto | Prêt
 Needs attention | Requiere atención | Precisa de atenção | À vérifier
 None | Ninguna | Nenhuma | Aucune
@@ -365,7 +376,6 @@ Back | Atrás | Voltar | Retour
 Skip setup | Omitir configuración | Pular configuração | Passer la configuration
 Switch model | Cambiar modelo | Trocar modelo | Changer de modèle
 Settings saved | Ajustes guardados | Configurações salvas | Réglages enregistrés
-Checked for connected plans | Se buscaron planes conectados | Planos conectados verificados | Abonnements connectés vérifiés
 Selected {} | Elegido: {} | Escolhido: {} | Choisi : {}
 Ready — click Record anytime. | Listo. Pulsa Grabar cuando quieras. | Pronto. Clique em Gravar quando quiser. | Prêt. Cliquez sur Enregistrer quand vous voulez.
 Downloading transcription… | Descargando la transcripción… | Baixando a transcrição… | Téléchargement de la transcription…
@@ -384,7 +394,7 @@ Finalizing speech chunks & saving... | Terminando y guardando… | Finalizando e
 Naming the meeting… | Poniendo nombre a la reunión… | Dando nome à reunião… | Attribution d’un titre…
 Meeting named from its transcript. | Reunión nombrada según su transcripción. | Reunião nomeada a partir da transcrição. | Réunion nommée d’après sa transcription.
 Generating summary via {}... | Escribiendo el resumen con {}… | Escrevendo o resumo com {}… | Rédaction du résumé avec {}…
-Summary ready ({}). Added to memory: {} | Resumen listo ({}). Agregados a la memoria: {} | Resumo pronto ({}). Adicionados à memória: {} | Résumé prêt ({}). Ajoutés à la mémoire : {}
+Summary ready ({}). Changes in memory: {} | Resumen listo ({}). Cambios en la memoria: {} | Resumo pronto ({}). Mudanças na memória: {} | Résumé prêt ({}). Modifications en mémoire : {}
 Summary ready ({}) | Resumen listo ({}) | Resumo pronto ({}) | Résumé prêt ({})
 Switched to {} (Auto-detect). | Ahora se usa {} (detecta el idioma). | Agora usando {} (detecta o idioma). | {} est maintenant utilisé (langue détectée).
 Removed {} | Se quitó {} | {} foi removido | {} supprimé
@@ -404,14 +414,8 @@ No saved audio/mixed.wav found for this meeting. | Esta reunión no tiene audio 
 {} could not be removed: {} | No se pudo quitar {}: {} | Não foi possível remover {}: {} | Impossible de supprimer {} : {}
 Hugging Face could not be reached. ({}) | No se pudo conectar con Hugging Face. ({}) | Não foi possível acessar o Hugging Face. ({}) | Hugging Face est injoignable. ({})
 The model could not be tested: {} | No se pudo probar el modelo: {} | Não foi possível testar o modelo: {} | Impossible de tester le modèle : {}
-Could not name the meeting: {} | No se pudo nombrar la reunión: {} | Não foi possível dar nome à reunião: {} | Impossible de nommer la réunion : {}
-AI error: {} | Error de IA: {} | Erro de IA: {} | Erreur d’IA : {}
 Audio capture error: {} | Error al capturar el audio: {} | Erro ao capturar o áudio: {} | Erreur de capture audio : {}
 Update check failed: {} | No se pudieron buscar actualizaciones: {} | Falha ao procurar atualizações: {} | Échec de la recherche de mises à jour : {}
-Check that the key is complete and still active. | Comprueba que la clave esté completa y siga activa. | Verifique se a chave está completa e ainda ativa. | Vérifiez que la clé est complète et toujours active.
-It is installed but returned an error. | Está instalada, pero devolvió un error. | Está instalado, mas retornou um erro. | L’application est installée mais a renvoyé une erreur.
-Open a terminal, run {}, sign in, then check again. | Abre una terminal, ejecuta {}, inicia sesión y comprueba de nuevo. | Abra um terminal, execute {}, entre e verifique de novo. | Ouvrez un terminal, lancez {}, connectez-vous, puis vérifiez à nouveau.
-Open a terminal, run codex login, then check again. | Abre una terminal, ejecuta codex login y comprueba de nuevo. | Abra um terminal, execute codex login e verifique de novo. | Ouvrez un terminal, lancez codex login, puis vérifiez à nouveau.
 Cancel | Cancelar | Cancelar | Annuler
 Language of this meeting | Idioma de esta reunión | Idioma desta reunião | Langue de cette réunion
 Speech model | Modelo de voz | Modelo de fala | Modèle vocal
@@ -452,6 +456,46 @@ Telling voices apart… | Distinguiendo las voces… | Distinguindo as vozes… 
 Person {} | Persona {} | Pessoa {} | Personne {}
 Speaker {} | Participante {} | Participante {} | Intervenant {}
 Identifying… | Identificando… | Identificando… | Identification…
+Uses the Claude plan you already have | Usa el plan de Claude que ya tienes | Usa o plano do Claude que você já tem | Utilise l’abonnement Claude que vous avez déjà
+Uses the ChatGPT plan you already have | Usa el plan de ChatGPT que ya tienes | Usa o plano do ChatGPT que você já tem | Utilise l’abonnement ChatGPT que vous avez déjà
+Uses your Google account | Usa tu cuenta de Google | Usa sua conta do Google | Utilise votre compte Google
+OpenRouter, Anthropic, OpenAI, Gemini, Groq or your own server | OpenRouter, Anthropic, OpenAI, Gemini, Groq o tu propio servidor | OpenRouter, Anthropic, OpenAI, Gemini, Groq ou seu próprio servidor | OpenRouter, Anthropic, OpenAI, Gemini, Groq ou votre propre serveur
+Free and private, with an offline model, Ollama or LM Studio | Gratis y privado, con un modelo sin internet, Ollama o LM Studio | Grátis e privado, com um modelo sem internet, Ollama ou LM Studio | Gratuit et privé, avec un modèle hors ligne, Ollama ou LM Studio
+Connecting | Conectando | Conectando | Connexion
+Signed out | Sin sesión | Desconectado | Déconnecté
+Installing. This usually takes a minute or two. | Instalando. Suele tardar uno o dos minutos. | Instalando. Costuma levar um ou dois minutos. | Installation. Cela prend en général une ou deux minutes.
+Finish the sign-in in your browser. Waffle continues by itself. | Termina de iniciar sesión en tu navegador. Waffle continúa solo. | Conclua a entrada no navegador. O Waffle continua sozinho. | Terminez la connexion dans votre navigateur. Waffle continue tout seul.
+Finish the sign-in in the window that opened. Waffle continues by itself. | Termina de iniciar sesión en la ventana que se abrió. Waffle continúa solo. | Conclua a entrada na janela que se abriu. O Waffle continua sozinho. | Terminez la connexion dans la fenêtre qui s’est ouverte. Waffle continue tout seul.
+Sign in with a terminal | Iniciar sesión con una terminal | Entrar com um terminal | Se connecter avec un terminal
+Waffle installs {}, the official app for it, then your browser opens to sign in. | Waffle instala {}, su aplicación oficial, y luego se abre tu navegador para iniciar sesión. | O Waffle instala {}, o aplicativo oficial, e depois seu navegador abre para você entrar. | Waffle installe {}, l’application officielle, puis votre navigateur s’ouvre pour vous connecter.
+Your browser opens to sign in. | Se abre tu navegador para iniciar sesión. | Seu navegador abre para você entrar. | Votre navigateur s’ouvre pour vous connecter.
+Install and sign in | Instalar e iniciar sesión | Instalar e entrar | Installer et se connecter
+Sign in to {} | Iniciar sesión en {} | Entrar no {} | Se connecter à {}
+Sign in | Iniciar sesión | Entrar | Se connecter
+Use {} | Usar {} | Usar {} | Utiliser {}
+Set up without AI | Configurar sin IA | Configurar sem IA | Configurer sans IA
+Get a key | Obtener una clave | Obter uma chave | Obtenir une clé
+Opens {} in your browser | Abre {} en tu navegador | Abre {} no seu navegador | Ouvre {} dans votre navigateur
+Address | Dirección | Endereço | Adresse
+App | Aplicación | Aplicativo | Application
+Custom service | Servicio propio | Serviço próprio | Service personnalisé
+Download and use | Descargar y usar | Baixar e usar | Télécharger et utiliser
+AI engine | Motor de IA | Motor de IA | Moteur d’IA
+{} is not running. Open it, then check again. | {} no está abierto. Ábrelo y comprueba de nuevo. | {} não está aberto. Abra e verifique de novo. | {} n’est pas lancé. Ouvrez-le, puis vérifiez à nouveau.
+AI for names, summaries and answers | IA para nombres, resúmenes y respuestas | IA para nomes, resumos e respostas | IA pour les titres, résumés et réponses
+Fix | Corregir | Corrigir | Corriger
+{} needs you to sign in again. | {} necesita que inicies sesión de nuevo. | {} precisa que você entre de novo. | {} vous demande de vous reconnecter.
+Could not reach {}. Check that it is running. | No se pudo conectar con {}. Comprueba que esté abierto. | Não foi possível conectar ao {}. Verifique se está aberto. | Impossible de joindre {}. Vérifiez qu’il est lancé.
+Could not reach {}. Check your internet connection. | No se pudo conectar con {}. Revisa tu conexión a internet. | Não foi possível conectar ao {}. Verifique sua conexão com a internet. | Impossible de joindre {}. Vérifiez votre connexion internet.
+{} says you have reached a limit: {} | {} dice que llegaste a un límite: {} | {} diz que você atingiu um limite: {} | {} indique que vous avez atteint une limite : {}
+{} did not accept the API key. Check that it is complete and still active. | {} no aceptó la clave de API. Comprueba que esté completa y siga activa. | {} não aceitou a chave de API. Verifique se está completa e ainda ativa. | {} a refusé la clé d’API. Vérifiez qu’elle est complète et toujours active.
+{} could not answer: {} | {} no pudo responder: {} | {} não conseguiu responder: {} | {} n’a pas pu répondre : {}
+{} is not installed. | {} no está instalado. | {} não está instalado. | {} n’est pas installé.
+{} could not be installed. | No se pudo instalar {}. | Não foi possível instalar o {}. | Impossible d’installer {}.
+{} was installed but cannot be found. Restart Waffle and try again. | {} se instaló, pero no se encuentra. Reinicia Waffle e inténtalo de nuevo. | {} foi instalado, mas não foi encontrado. Reinicie o Waffle e tente de novo. | {} est installé mais introuvable. Redémarrez Waffle et réessayez.
+Could not download {}. Check your internet connection. | No se pudo descargar {}. Revisa tu conexión a internet. | Não foi possível baixar o {}. Verifique sua conexão com a internet. | Impossible de télécharger {}. Vérifiez votre connexion internet.
+The sign-in was not finished. | No se completó el inicio de sesión. | A entrada não foi concluída. | La connexion n’a pas été terminée.
+It took too long. | Tardó demasiado. | Demorou demais. | Cela a pris trop de temps.
 `.trim().split('\n').map((line) => line.split(' | '));
 
 const Translate = (() => {

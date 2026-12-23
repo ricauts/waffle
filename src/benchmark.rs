@@ -405,24 +405,23 @@ pub fn run_pipeline_benchmark() -> BenchmarkReport {
     // Benchmark pure-Rust BM25 Cross-Meeting Memory Vault retrieval across 500 entries
     let mut bench_vault = MemoryVault::default();
     for i in 0..500usize {
-        bench_vault.add_entry(
+        bench_vault.add(
             match i % 4 {
                 0 => MemoryKind::Person,
                 1 => MemoryKind::Decision,
                 2 => MemoryKind::ActionItem,
                 _ => MemoryKind::Fact,
             },
-            format!("Topic {}", i),
-            format!(
+            &format!("Topic {}", i),
+            &format!(
                 "Meeting note {} discussing audio compression FLAC pricing Groq launch roadmap Alex Maya",
                 i
             ),
             None,
-            None,
         );
     }
     let mem_t0 = Instant::now();
-    let _hits = bench_vault.retrieve_relevant("FLAC compression pricing Groq launch Alex", 12);
+    let _hits = bench_vault.relevant("FLAC compression pricing Groq launch Alex", 12);
     let memory_bm25_500_query_ms = mem_t0.elapsed().as_secs_f64() * 1000.0;
 
     BenchmarkReport {

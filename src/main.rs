@@ -56,7 +56,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Clean up any `.exe.old` left by the auto-updater & migrate legacy CWD folders to %LOCALAPPDATA%\Waffle
-    startup::cleanup_old_update_binary();
+    let just_updated = startup::cleanup_old_update_binary();
     paths::migrate_legacy_cwd_data();
 
     let is_cli = args.iter().any(|a| {
@@ -130,7 +130,7 @@ fn main() -> anyhow::Result<()> {
 
     if args.iter().any(|a| a == "--providers") {
         let cfg = load_config();
-        let providers = ai::probe_connected_providers(&cfg);
+        let providers = ai::probe_connected_providers(&cfg, true);
         println!("=== Waffle Connected AI Providers & Local Runtimes ===");
         for p in providers {
             let mark = if p.detected { "[CONNECTED]" } else { "[offline]  " };
@@ -140,7 +140,7 @@ fn main() -> anyhow::Result<()> {
     }
 
     // Prevent duplicate Waffle tray instances; wake existing window if already running
-    let _single_instance = match startup::acquire_single_instance() {
+    let _single_instance = match startup::acquire_single_instance(just_updated) {
         Some(guard) => guard,
         None => return Ok(()),
     };

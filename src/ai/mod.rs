@@ -13,14 +13,15 @@
 //!    - Ollama (`127.0.0.1:11434`) & LM Studio (`127.0.0.1:1234`)
 
 pub mod catalog;
+pub mod connect;
 
-use crate::memory::{parse_extracted_memories, MemoryVault};
 use crate::models::{AiProviderKind, AppConfig, Meeting, SummaryTemplate};
-use crate::plugins::{find_llama_server, local_model_path, which_in_path};
+use crate::plugins::{find_llama_server, is_plugin_installed, local_model_path, plugin_catalog, which_in_path, PluginCategory};
 use crate::storage::{meetings_root, render_raw_transcript};
 use anyhow::{anyhow, Result};
+use connect::PlanState;
 use serde::Deserialize;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -30,84 +31,57 @@ use std::time::{Duration, Instant};
 pub struct ConnectedProviderStatus {
     pub kind: AiProviderKind,
     pub detected: bool,
+    pub state: PlanState,
     pub detail: String,
     pub path_or_url: Option<String>,
 }
 
 /// Probe locally installed subscription CLIs & local AI runtimes (fast, zero network lag).
-pub fn probe_connected_providers(config: &AppConfig) -> Vec<ConnectedProviderStatus> {
+/// `ask_plans` also starts each plan's app to see whether someone is signed in.
+pub fn probe_connected_providers(config: &AppConfig, ask_plans: bool) -> Vec<ConnectedProviderStatus> {
     let mut list = Vec::new();
 
-    // 1. Claude Code Subscription
-    let claude = which_in_path("claude");
-    list.push(ConnectedProviderStatus {
-        kind: AiProviderKind::ClaudeSubscription,
-        detected: claude.is_some(),
-        detail: if claude.is_some() {
-            "Connected (uses your Claude Pro/Max plan)".into()
-        } else {
-            "Not found on PATH (install Claude Code CLI)".into()
-        },
-        path_or_url: claude.map(|p| p.display().to_string()),
+    // 1. Plans, each asked at the same time
+    let states: Vec<PlanState> = std::thread::scope(|scope| {
+        let asked: Vec<_> = connect::PLANS.iter().map(|plan| scope.spawn(move || plan.state(ask_plans))).collect();
+        asked.into_iter().map(|a| a.join().unwrap_or(PlanState::Missing)).collect()
     });
+    for (plan, state) in connect::PLANS.iter().zip(states) {
+        list.push(ConnectedProviderStatus {
+            kind: plan.kind,
+            detected: state != PlanState::Missing,
+            state,
+            detail: match state {
+                PlanState::Ready => "Uses your existing plan",
+                PlanState::SignedOut => "Signed out",
+                PlanState::Missing => "Not installed",
+            }
+            .into(),
+            path_or_url: which_in_path(plan.command).map(|p| p.display().to_string()),
+        });
+    }
 
-    // 2. OpenAI Codex Subscription
-    let codex = which_in_path("codex");
-    list.push(ConnectedProviderStatus {
-        kind: AiProviderKind::CodexSubscription,
-        detected: codex.is_some(),
-        detail: if codex.is_some() {
-            "Connected (uses your ChatGPT / Codex plan)".into()
-        } else {
-            "Not found on PATH (install OpenAI Codex CLI)".into()
-        },
-        path_or_url: codex.map(|p| p.display().to_string()),
-    });
-
-    // 3. Google Antigravity Subscription
-    let agy = which_in_path("agy");
-    list.push(ConnectedProviderStatus {
-        kind: AiProviderKind::AntigravitySubscription,
-        detected: agy.is_some(),
-        detail: if agy.is_some() {
-            "Connected (uses your Google Antigravity plan)".into()
-        } else {
-            "Not found on PATH (install Antigravity CLI)".into()
-        },
-        path_or_url: agy.map(|p| p.display().to_string()),
-    });
-
-    // 4. Gemini CLI
-    let gemini = which_in_path("gemini");
-    list.push(ConnectedProviderStatus {
-        kind: AiProviderKind::GeminiCliSubscription,
-        detected: gemini.is_some(),
-        detail: if gemini.is_some() {
-            "Connected (uses Gemini CLI plan)".into()
-        } else {
-            "Not found on PATH".into()
-        },
-        path_or_url: gemini.map(|p| p.display().to_string()),
-    });
-
-    // 5. Local llama.cpp plugin
-    let llama = find_llama_server();
+    // 2. Local llama.cpp plugin
+    let has_model = plugin_catalog().iter().any(|p| p.category == PluginCategory::LocalLlmModel && is_plugin_installed(p));
+    let llama = find_llama_server().filter(|_| has_model);
     list.push(ConnectedProviderStatus {
         kind: AiProviderKind::LocalLlamaCpp,
         detected: llama.is_some(),
+        state: if llama.is_some() { PlanState::Ready } else { PlanState::Missing },
         detail: if llama.is_some() {
             "Plugin installed (100% offline GGUF inference)".into()
         } else {
-            "Not installed — download in Plugins tab".into()
+            "Not installed".into()
         },
         path_or_url: llama.map(|p| p.display().to_string()),
     });
 
-    // 6. Ollama / LM Studio local endpoints (TCP quick check, 40ms timeout)
+    // 3. Ollama / LM Studio local endpoints (TCP quick check, 40ms timeout)
     let ollama_ok = tcp_local_alive(&config.ollama_url, 11434);
     list.push(ConnectedProviderStatus {
         kind: AiProviderKind::OllamaLocal,
         detected: ollama_ok,
+        state: if ollama_ok { PlanState::Ready } else { PlanState::Missing },
         detail: if ollama_ok {
             format!("Running at {}", config.ollama_url)
         } else {
@@ -120,6 +94,7 @@ pub fn probe_connected_providers(config: &AppConfig) -> Vec<ConnectedProviderSta
     list.push(ConnectedProviderStatus {
         kind: AiProviderKind::LmStudioLocal,
         detected: lms_ok,
+        state: if lms_ok { PlanState::Ready } else { PlanState::Missing },
         detail: if lms_ok {
             format!("Running at {}", config.lm_studio_url)
         } else {
@@ -264,12 +239,19 @@ pub fn build_summary_prompt(
     if extract_memory {
         user.push_str(
             "\n\n## Memory Extraction (Append at the very end)\n\
-After the Markdown summary, emit up to 6 durable facts/people/decisions/action items worth remembering in future meetings using EXACTLY this one-line format (no code fences around them):\n\
+After the Markdown summary, emit up to 6 lines with what will still matter in a month (people, decisions, action items, facts) using EXACTLY this one-line format (no code fences around them). Fewer is better, and none is fine:\n\
 [MEMORY|Person|Name|Role or key context]\n\
 [MEMORY|Decision|Topic|What was decided]\n\
 [MEMORY|Action|Owner|Concrete follow-up task]\n\
 [MEMORY|Fact|Subject|Important project fact, metric, or terminology]\n",
         );
+        if memory_context.contains("### Saved memory") {
+            user.push_str(
+                "Leave out what the saved memory above already says, and use the names already in memory. When this meeting changes or completes a saved entry, do not add another one; use its #id:\n\
+[MEMORY|Update|id|New full text of the entry]\n\
+[MEMORY|Done|id]\n",
+            );
+        }
     }
     user.push_str(&format!("\n\n{language}\n"));
 
@@ -277,37 +259,30 @@ After the Markdown summary, emit up to 6 durable facts/people/decisions/action i
 }
 
 /// Send the selected provider a tiny request. An installed CLI may still be signed out.
-pub async fn check_ai(config: &AppConfig) -> Result<(), String> {
-    let ask = run_ai_completion(config, "You are a connection test.", "Reply with only the word OK.");
-    let error = match tokio::time::timeout(Duration::from_secs(90), ask).await {
-        Ok(Ok(_)) => return Ok(()),
-        Ok(Err(e)) => e.to_string(),
-        Err(_) => "no answer after 90 seconds".to_string(),
+/// Answers with another model when the plan does not include the one it was set to.
+pub async fn check_ai(config: &AppConfig) -> Result<Option<String>, String> {
+    let error = match answers(config).await {
+        Ok(()) => return Ok(None),
+        Err(e) => e,
     };
-    let reason = error.rsplit_once("ERROR: ").map_or(error.as_str(), |(_, reason)| reason);
-    let detail: String = reason.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
-    let lower = detail.to_lowercase();
-    if lower.contains("no answer") || lower.contains("error sending request") {
-        return Err(format!("Could not reach it. Check your internet connection. ({detail})"));
-    }
-    let signed_out = ["log in", "logged in", "login", "sign in", "signed in", "auth", "401", "credential"]
-        .iter()
-        .any(|word| lower.contains(word));
-    let fix = match config.ai_provider {
-        AiProviderKind::ClaudeSubscription if signed_out => "Open a terminal, run claude, sign in, then check again.",
-        AiProviderKind::CodexSubscription if signed_out => "Open a terminal, run codex login, then check again.",
-        AiProviderKind::AntigravitySubscription if signed_out => "Open a terminal, run agy, sign in, then check again.",
-        AiProviderKind::GeminiCliSubscription if signed_out => "Open a terminal, run gemini, sign in, then check again.",
-        AiProviderKind::ClaudeSubscription
-        | AiProviderKind::CodexSubscription
-        | AiProviderKind::AntigravitySubscription
-        | AiProviderKind::GeminiCliSubscription => "It is installed but returned an error.",
-        AiProviderKind::OllamaLocal | AiProviderKind::LmStudioLocal | AiProviderKind::LocalLlamaCpp => {
-            "Check that it is running and has a model."
+    // Codex starts with the model picked in its own settings, which some plans do not have. Those it lists work.
+    if config.ai_provider == AiProviderKind::CodexSubscription && config.ai_model.is_empty() && error.contains("model") {
+        let listed = catalog::list_models(config).await.unwrap_or_default().into_iter().find(|m| !m.id.is_empty());
+        if let Some(model) = listed {
+            if answers(&AppConfig { ai_model: model.id.clone(), ..config.clone() }).await.is_ok() {
+                return Ok(Some(model.id));
+            }
         }
-        _ => "Check that the key is complete and still active.",
-    };
-    Err(format!("{fix} ({detail})"))
+    }
+    Err(error)
+}
+
+async fn answers(config: &AppConfig) -> Result<(), String> {
+    let ask = run_ai_completion(config, "You are a connection test.", "Reply with only the word OK.");
+    match tokio::time::timeout(Duration::from_secs(90), ask).await {
+        Ok(answer) => answer.map(drop).map_err(|e| e.to_string()),
+        Err(_) => Err("no answer after 90 seconds".into()),
+    }
 }
 
 /// Whether the selected AI provider can actually run (key present, CLI installed or server up).
@@ -324,7 +299,7 @@ pub fn is_ai_configured(config: &AppConfig) -> bool {
                 || url.contains("://127.0.0.1")
                 || url.contains("://localhost")
         }
-        kind => probe_connected_providers(config)
+        kind => probe_connected_providers(config, false)
             .iter()
             .any(|p| p.kind == kind && p.detected),
     }
@@ -378,16 +353,6 @@ pub fn strip_memory_tags_for_display(raw: &str) -> String {
         .join("\n")
         .trim()
         .to_string()
-}
-
-/// Apply extracted `[MEMORY|...]` entries from an AI response directly into the local `MemoryVault`.
-pub fn apply_memories_from_ai_output(
-    raw: &str,
-    vault: &mut MemoryVault,
-    meeting_id: Option<String>,
-    meeting_title: Option<String>,
-) -> usize {
-    parse_extracted_memories(raw, vault, meeting_id, meeting_title)
 }
 
 /// Models that think first can take minutes on a long meeting.
@@ -557,6 +522,17 @@ fn cli_failure_reason(output: &str) -> String {
         .to_string()
 }
 
+/// Reads a pipe to its end on another thread, so a program that fills one pipe never blocks on the other.
+fn read_all(pipe: Option<impl Read + Send + 'static>) -> std::thread::JoinHandle<Vec<u8>> {
+    std::thread::spawn(move || {
+        let mut all = Vec::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_end(&mut all);
+        }
+        all
+    })
+}
+
 fn run_cli_with_stdin(exe: &PathBuf, args: &[String], stdin_text: &str) -> Result<String> {
     let mut cmd = Command::new(exe);
     cmd.args(args)
@@ -572,14 +548,27 @@ fn run_cli_with_stdin(exe: &PathBuf, args: &[String], stdin_text: &str) -> Resul
     }
 
     let mut child = cmd.spawn().map_err(|e| anyhow!("Failed to launch {}: {}", exe.display(), e))?;
+    let (stdout, stderr) = (read_all(child.stdout.take()), read_all(child.stderr.take()));
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(stdin_text.as_bytes())?;
+        // A program that stops early says why in its output, so that is what gets reported.
+        let _ = stdin.write_all(stdin_text.as_bytes());
     }
-    let output = child.wait_with_output()?;
-    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+    let started = Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        if started.elapsed() > CLOUD_TIMEOUT {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(anyhow!("no answer after {} minutes", CLOUD_TIMEOUT.as_secs() / 60));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let text = |pipe: std::thread::JoinHandle<Vec<u8>>| String::from_utf8_lossy(&pipe.join().unwrap_or_default()).trim().to_string();
+    let (stdout, stderr) = (text(stdout), text(stderr));
 
-    if !output.status.success() {
+    if !status.success() {
         return Err(anyhow!(
             "{}: {}",
             exe.file_stem().and_then(|s| s.to_str()).unwrap_or("cli"),

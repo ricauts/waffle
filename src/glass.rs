@@ -29,7 +29,7 @@ impl BarBackdrop {
         use windows::Win32::System::WinRT::{
             CreateDispatcherQueueController, DispatcherQueueOptions, DQTAT_COM_NONE, DQTYPE_THREAD_CURRENT,
         };
-        use windows::UI::Composition::Compositor;
+        use windows::UI::Composition::{CompositionBorderMode, Compositor};
 
         let queue = unsafe {
             CreateDispatcherQueueController(DispatcherQueueOptions {
@@ -46,6 +46,7 @@ impl BarBackdrop {
         let visual = compositor.CreateSpriteVisual()?;
         visual.SetBrush(&compositor.CreateHostBackdropBrush()?)?;
         visual.SetClip(&compositor.CreateGeometricClipWithGeometry(&shape)?)?;
+        visual.SetBorderMode(CompositionBorderMode::Soft)?; // without this the curve is cut in steps
         target.SetRoot(&visual)?;
         Ok(Self { _queue: queue, _target: target, visual, shape })
     }

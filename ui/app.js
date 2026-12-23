@@ -12,6 +12,7 @@
     search: '',
     rawTimestamps: true,
     showKeys: false,
+    updateLater: '',  // version whose notice was closed; it comes back when Waffle reopens
     calMode: 'workweek', // workweek | week | month
     calAnchor: new Date(),
     calRangeOn: false,
@@ -27,9 +28,15 @@
     askFind: '',
     aiFind: '',
     memSearch: '',
-    memKind: 'Fact',
-    memSubj: '',
-    memContent: '',
+    mem: null,        // { version, topics }, only while the Memory page is open
+    memAsked: 0,      // version of the memory last asked for
+    memOpen: '',      // topic whose entries are shown
+    memNew: null,     // { kind, subject, content } being added
+    memEdit: null,    // { id, text } being corrected
+    memName: null,    // { from, to } topic being renamed
+    memShut: { done: true }, // sections that are closed
+    memMore: {},      // extra rows shown per section
+    memAsk: '',
     guide: false,     // setup reopened from Settings
     obStep: 0,        // index into OB_STEPS
     obStt: 'offline', // offline | cloud
@@ -42,8 +49,9 @@
     hubNewest: false,
     hubRepo: '',      // Hugging Face model whose versions are shown
     obCloud: 'Groq',
-    obAi: '',         // provider id, 'key' for an API key, '' for none
-    obKeyKind: 'OpenRouterApi',
+    aiOpen: null,     // group open in the AI setup, null for the one in use
+    aiKey: '',        // API key service on screen, '' for the one in use
+    aiLocal: '',      // app of this computer on screen, '' for the one in use
   };
 
   // Rolling 28-bar waveform state (updated at 20Hz by Rust audio engine)
@@ -78,6 +86,7 @@
     play: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>`,
     folder: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
     upload: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+    edit: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
     trash: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>`,
     refresh: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
   };
@@ -116,11 +125,7 @@
     return c;
   };
 
-  // Someone who set Waffle up before it had languages keeps English.
-  const uiLang = () => {
-    const system = navigator.language.slice(0, 2);
-    return S?.config.ui_language || (!S?.config.onboarding_completed && Translate.LANGS.includes(system) ? system : 'en');
-  };
+  const uiLang = () => S?.config.ui_language || 'en';
   const t = (text) => Translate.text(text, uiLang());
   // Keeps the region's own date order when Windows is set to the same language.
   const locale = () => (navigator.language.startsWith(uiLang()) ? navigator.language : uiLang());
@@ -254,6 +259,18 @@
 
   window.__waffleToast = (msg) => toast(msg);
 
+  window.__waffleMemory = (memory) => {
+    if (ui.view !== 'memory') return;
+    ui.mem = memory;
+    if (pressed) pendingState ??= S; else window.__waffleState(S);
+  };
+
+  window.__waffleMemoryChanged = (changes) => {
+    if (changes) ui.memAsk = '';
+    toast(changes ? 'Memory updated.' : 'Nothing to change in memory.');
+    render();
+  };
+
   const mb = (bytes) => Math.round((bytes || 0) / 1e6);
   const dlText = (p) => (p.progress_total ? `${mb(p.progress_bytes)} of ${mb(p.progress_total)} MB` : 'Starting…');
   const dlPct = (p) => (p.progress_total ? Math.min(100, (p.progress_bytes / p.progress_total) * 100) : 0);
@@ -291,11 +308,13 @@
     const activeEl = document.activeElement;
     const prevFocus = activeEl?.id;
     const prevSelStart = activeEl?.selectionStart;
-    const prevVal = (prevFocus === 'notesBox' || prevFocus === 'meetingTitleInput' || prevFocus === 'aiSumBox' || prevFocus === 'hubQuery' || prevFocus?.startsWith('ob'))
+    const prevVal = (prevFocus === 'notesBox' || prevFocus === 'meetingTitleInput' || prevFocus === 'aiSumBox' || prevFocus === 'hubQuery' || /^(ob|aiKey|aiUrl)/.test(prevFocus))
       ? activeEl.value : null;
     // Removing a field makes the browser report it as changed, which would save half-typed text.
     if (prevVal !== null) activeEl.onchange = null;
+    const connected = S?.connecting && !nextState.connecting && !nextState.connect_error;
     S = nextState;
+    if (connected) loadAiModels(true);
     liveElapsedMs = S.elapsed_ms || 0;
     const pal = resolvePalette(S.config.theme_palette);
     document.body.className = `mode-${S.window_mode} theme-${S.config.dark_mode ? 'dark' : 'light'} palette-${pal}`;
@@ -743,8 +762,8 @@
           <small translate="no">${esc(e.meta)}</small>
           <button class="link" onclick="W.copyAnswer(this)">Copy</button>
         </div>`
-      : e.error ? `<div class="ask-failed" role="alert"><p class="selectable" translate="no">${esc(e.error)}</p>
-        <div class="row-gap">${i === chat.length - 1 ? '<button class="btn btn-sm" onclick="W.askAgain()">Try again</button>' : ''}<button class="btn btn-sm" onclick="W.openSettingsTab('ai')">Change model</button></div></div>`
+      : e.error ? `<div class="ask-failed" role="alert"><p class="selectable" translate="no">${esc(t(e.error))}</p>
+        ${i === chat.length - 1 && needsSignIn() ? signIn(S.config.ai_provider) : `<div class="row-gap">${i === chat.length - 1 ? '<button class="btn btn-sm" onclick="W.askAgain()">Try again</button>' : ''}<button class="btn btn-sm" onclick="W.openSettingsTab('ai')">Change model</button></div>`}</div>`
       : '<p class="ask-waiting" role="status"><span class="pulse-dot"></span>Reading your meetings…</p>'}
     </article>`).join('');
 
@@ -778,33 +797,120 @@
   };
 
   // ================= UNIFIED, MINIMAL-FRICTION SETTINGS VIEW =================
-  const renderPluginCards = (categories) => {
-    const items = (S.plugins || []).filter((p) => categories.includes(p.category) && (p.installed || !p.name.endsWith('(older)')));
-    if (!items.length) return '';
-    return `<div style="display:flex;flex-direction:column;gap:8px">
-      ${items.map((p) => {
-        const downloading = p.progress_stage != null;
-        const isModel = p.category.includes('Model');
-        const fname = (p.install_rel_path || '').split('/').pop();
-        const isActive = isModel && (S.config.model === fname || S.config.ai_model === fname);
-        return `<div class="provider-card ${isActive ? 'active' : ''}" style="flex-direction:column;align-items:stretch;gap:6px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px">
-            <div style="min-width:0">
-              <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap">
-                <span style="font-weight:650;font-size:13px">${esc(p.name)}</span>
-                <span style="font-size:11px;color:var(--text-3)">${esc(p.size_label)}</span>
-                ${isActive ? `<span class="pill pill-matcha">Active</span>` : p.installed ? `<span class="pill pill-amber">Installed</span>` : ''}
-              </div>
-            </div>
-            <div style="display:flex;gap:6px;flex-shrink:0">
-              ${downloading ? `<span class="pill pill-amber">Downloading...</span>` : p.installed
-                ? `${isModel && !isActive ? `<button class="btn btn-sm btn-matcha" onclick="W.usePlugin('${p.id}')">Use</button>` : ''}<button class="btn btn-sm" onclick="W.removePlugin('${p.id}')">Remove</button>`
-                : `<button class="btn btn-sm btn-primary" onclick="W.dlPlugin('${p.id}')">Download</button>`}
-            </div>
-          </div>
-          ${downloading ? dlBar(p, 'Downloading') : ''}
+  // ================= AI SETUP (first run, Settings and failed answers) =================
+  const AI_PLANS = {
+    ClaudeSubscription: 'Uses the Claude plan you already have',
+    CodexSubscription: 'Uses the ChatGPT plan you already have',
+    AntigravitySubscription: 'Uses your Google account',
+    GeminiCliSubscription: 'Uses your Google account',
+  };
+  // Where each service's key is kept.
+  const AI_KEYS = {
+    OpenRouterApi: 'openrouter_api_key', AnthropicApi: 'anthropic_api_key', OpenAiApi: 'openai_api_key',
+    GeminiApi: 'gemini_api_key', GroqLlmApi: 'groq_api_key', CustomOpenAiLlm: 'custom_llm_api_key',
+  };
+  const AI_LOCAL = ['LocalLlamaCpp', 'OllamaLocal', 'LmStudioLocal'];
+  const aiName = (kind) => S.ai_providers.find((p) => p.id === kind)?.label || '';
+  // 'ready', 'signed_out', 'missing' or, while a plan is being connected, 'connecting'.
+  const aiState = (kind) => {
+    if (S.connecting?.kind === kind) return 'connecting';
+    if (AI_KEYS[kind]) {
+      const local = kind === 'CustomOpenAiLlm' && /:\/\/(127\.0\.0\.1|localhost)\b/.test(S.config.custom_llm_url);
+      return local || (S.config[AI_KEYS[kind]] || '').trim() ? 'ready' : 'missing';
+    }
+    return S.connected_providers.find((p) => p.kind === kind)?.state || 'missing';
+  };
+  // In the first run no AI is used until the person picks one, which also turns on automatic names.
+  const aiPicked = () => (S.config.onboarding_completed || S.config.auto_name_meetings ? S.config.ai_provider : '');
+  const aiInUse = () => (aiState(aiPicked()) === 'ready' ? aiPicked() : '');
+  const needsSignIn = () => ['signed_out', 'connecting'].includes(aiState(S.config.ai_provider));
+  const aiGroup = (kind) => (AI_KEYS[kind] ? 'key' : AI_LOCAL.includes(kind) ? 'local' : kind);
+  const aiOpen = () => ui.aiOpen ?? aiGroup(aiPicked());
+  const aiKeyKind = () => ui.aiKey || (AI_KEYS[aiPicked()] ? aiPicked() : 'OpenRouterApi');
+  const aiLocalKind = () => ui.aiLocal || (AI_LOCAL.includes(aiPicked()) ? aiPicked() : 'LocalLlamaCpp');
+
+  // Everything between "I have this plan" and a working one: install, sign in, wait, try again.
+  const signIn = (kind) => {
+    const state = aiState(kind), name = aiName(kind);
+    const terminal = `<button class="btn btn-sm btn-quiet" onclick="W.connectAi('${kind}',true)">Sign in with a terminal</button>`;
+    if (state === 'connecting') {
+      return `<div class="check-line" role="status"><span class="pulse-dot"></span>${{
+        installing: 'Installing. This usually takes a minute or two.',
+        browser: 'Finish the sign-in in your browser. Waffle continues by itself.',
+        terminal: 'Finish the sign-in in the window that opened. Waffle continues by itself.',
+      }[S.connecting.stage]}</div>
+        <div class="row-gap"><button class="btn btn-sm" onclick="W.cancelConnect()">Cancel</button>${S.connecting.stage === 'browser' ? terminal : ''}</div>`;
+    }
+    const failed = S.connect_error?.kind === kind;
+    return `${failed ? `<div class="check-line failed" role="alert">${esc(S.connect_error.message)}</div>`
+      : `<p>${state === 'missing' ? `Waffle installs ${S.connected_providers.find((p) => p.kind === kind)?.app}, the official app for it, then your browser opens to sign in.` : 'Your browser opens to sign in.'}</p>`}
+      <div class="row-gap"><button class="btn btn-sm btn-primary" onclick="W.connectAi('${kind}')">${state === 'missing' ? 'Install and sign in' : `Sign in to ${name}`}</button>${failed && state !== 'missing' ? terminal : ''}</div>`;
+  };
+
+  const aiReady = (kind) => {
+    if (kind !== aiPicked()) return `<button class="btn btn-sm btn-primary" onclick="W.useAi('${kind}')">Use ${aiName(kind)}</button>`;
+    const models = inSetup() ? modelPicker(kind) : `<div class="grid-2">${aiModelSelect()}</div>${aiModelNote()}`;
+    return `${checkLine('ai', kind, 'W.checkAi()')}${kind === 'LocalLlamaCpp' ? '' : models}
+      ${S.config.onboarding_completed ? '' : '<button class="link" onclick="W.dropAi()">Set up without AI</button>'}`;
+  };
+
+  const aiSelect = (label, kinds, chosen, action) => `<select class="select" aria-label="${label}" onchange="${action}(this.value)">
+    ${kinds.map((id) => `<option value="${id}" ${id === chosen ? 'selected' : ''}>${esc(aiName(id))}</option>`).join('')}</select>`;
+
+  const aiKeyBody = () => {
+    const kind = aiKeyKind(), custom = kind === 'CustomOpenAiLlm';
+    return `<div class="key-row">
+        ${aiSelect('Service', Object.keys(AI_KEYS), kind, 'W.setAiKey')}
+        <input id="aiKeyInput" type="password" class="input" aria-label="API key" value="${esc(S.config[AI_KEYS[kind]] || '')}" placeholder="Paste your API key" onchange="W.saveAiKey(this.value)" />
+      </div>
+      ${custom ? `<input id="aiUrlInput" class="input" aria-label="Address" value="${esc(S.config.custom_llm_url)}" placeholder="https://…/v1/chat/completions" onchange="W.saveAiUrl('custom_llm_url',this.value)" />` : ''}
+      ${aiState(kind) === 'ready' ? aiReady(kind) : custom ? '' : `<div class="row-gap"><button class="btn btn-sm" onclick="W.openKeyPage('${kind}')">Get a key</button><small>Opens ${esc(aiName(kind))} in your browser</small></div>`}`;
+  };
+
+  const offlineModels = () => S.plugins.filter((p) => p.category === 'Local Summary Model (GGUF)');
+  const aiOfflineBody = () => {
+    const engine = plugin('llama-cpp-engine');
+    const rows = offlineModels().filter((p) => p.installed || !p.name.endsWith('(older)'));
+    return `<p>Nothing leaves this computer. A summary takes seconds for a short meeting and a few minutes for a long one.</p>
+      ${rows.map((p) => {
+        const on = aiPicked() === 'LocalLlamaCpp' && S.config.ai_model === p.install_rel_path.split('/').pop();
+        return `<div class="provider-card ${on && p.installed ? 'active' : ''}">
+          <span>${esc(p.name)} <small>${esc(p.size_label)}</small></span>
+          ${p.progress_stage != null ? dlBar(p, 'Downloading') : `<div class="row-gap">
+            ${on && p.installed && engine.installed ? '' : `<button class="btn btn-sm" onclick="W.usePlugin('${p.id}')">${p.installed ? 'Use' : 'Download and use'}</button>`}
+            ${p.installed ? `<button class="btn btn-sm btn-quiet" onclick="W.removePlugin('${p.id}')">Remove</button>` : ''}</div>`}
         </div>`;
       }).join('')}
+      ${engine.progress_stage != null ? dlBar(engine, 'AI engine') : ''}`;
+  };
+
+  const aiLocalBody = () => {
+    const kind = aiLocalKind(), ready = aiState(kind) === 'ready';
+    const url = { OllamaLocal: 'ollama_url', LmStudioLocal: 'lm_studio_url' }[kind];
+    return `${aiSelect('App', AI_LOCAL, kind, 'W.setAiLocal')}
+      ${url ? `<input id="aiUrlInput" class="input" aria-label="Address" value="${esc(S.config[url])}" onchange="W.saveAiUrl('${url}',this.value)" />` : aiOfflineBody()}
+      ${ready && (url || kind === aiPicked()) ? aiReady(kind) : ''}
+      ${url && !ready ? `<p>${aiName(kind)} is not running. Open it, then check again.</p><div><button class="btn btn-sm" onclick="W.rescanProviders()">Check again</button></div>` : ''}`;
+  };
+
+  const aiSetup = () => {
+    const open = aiOpen(), using = aiGroup(aiInUse());
+    const card = (id, title, detail, state, body) => {
+      const [label, look] = id === using ? ['In use', 'pill-matcha'] : { connecting: ['Connecting', 'pill-amber'], signed_out: ['Signed out', id === aiPicked() ? 'pill-berry' : ''], ready: ['Ready', ''] }[state] || [];
+      return `<div class="ai-card ${id === using ? 'active' : ''}">
+        <button class="ai-head" aria-expanded="${id === open}" onclick="W.openAi('${id}')">
+          <span><strong>${title}</strong><small>${detail}</small></span>
+          ${label ? `<span class="pill ${look}">${label}</span>` : ''}${id === open ? IC.down : IC.right}
+        </button>
+        ${id === open ? `<div class="ai-body">${body()}</div>` : ''}
+      </div>`;
+    };
+    // Gemini CLI is the older of Google's two apps, so it is listed only where it is installed.
+    return `<div class="choice-list">
+      ${Object.entries(AI_PLANS).filter(([kind]) => kind !== 'GeminiCliSubscription' || aiState(kind) !== 'missing')
+        .map(([kind, detail]) => card(kind, aiName(kind), detail, aiState(kind), () => (aiState(kind) === 'ready' ? aiReady(kind) : signIn(kind)))).join('')}
+      ${card('key', 'API key', 'OpenRouter, Anthropic, OpenAI, Gemini, Groq or your own server', '', aiKeyBody)}
+      ${card('local', 'On this computer', 'Free and private, with an offline model, Ollama or LM Studio', '', aiLocalBody)}
     </div>`;
   };
 
@@ -814,8 +920,8 @@
   // Asks the provider which models it has now, unless that is already known or it has no key yet.
   const loadAiModels = (again) => {
     const provider = S.config.ai_provider;
-    const key = provider !== 'OpenRouterApi' && OB_AI_KEYS[provider]?.[1]; // OpenRouter's list is public
-    if (S.ai_models.loading || (!again && S.ai_models.provider === provider) || (key && !(S.config[key] || '').trim())) return;
+    if (S.ai_models.loading || (!again && S.ai_models.provider === provider)) return;
+    if (aiState(provider) !== 'ready' && provider !== 'OpenRouterApi') return; // OpenRouter's list is public
     S.ai_models = { provider, loading: true, models: [], error: '' };
     send('list_ai_models');
   };
@@ -853,6 +959,23 @@
     if (list.error && !aiPresets(S.config.ai_provider).length) return `<small>It didn't answer. Check that it is running. <button class="link" onclick="W.reloadAiModels()">Try again</button></small>`;
     if (list.error) return `<small>Couldn't get the newest models, so these are the usual ones. <button class="link" onclick="W.reloadAiModels()">Try again</button> <span translate="no">(${esc(list.error)})</span></small>`;
     return list.models.length ? '<small>This is what your account or app offers right now. <button class="link" onclick="W.reloadAiModels()">Check again</button></small>' : '';
+  };
+
+  // Notice above Settings when a newer version is out.
+  const updateReady = () => Boolean(S.update_info?.update_available);
+  const updatePostponed = () => ui.updateLater === S.update_info.latest_version && !S.update_installing;
+  const renderUpdateCard = () => {
+    if (!updateReady() || updatePostponed()) return '';
+    const button = S.update_installing ? 'Updating...' : S.is_recording ? 'Stop recording to update' : 'Update and restart';
+    return `
+      <div class="update-card" role="status">
+        <div class="update-card-head">
+          <strong>Update available</strong>
+          ${S.update_installing ? '' : `<button class="icon-btn" title="Later" aria-label="Later" onclick="W.postponeUpdate()">${IC.close}</button>`}
+        </div>
+        <span>Waffle ${esc(S.update_info.latest_version)}, you have ${esc(S.app_version)}</span>
+        <button class="btn btn-sm btn-primary" ${S.update_installing || S.is_recording ? 'disabled' : ''} onclick="W.installUpdate()">${button}</button>
+      </div>`;
   };
 
   const renderSettingsView = () => {
@@ -920,52 +1043,11 @@
           ${speechModels()}
         </div>` : ''}`;
     } else if (ui.settingsTab === 'ai') {
-      // Show ONLY the credential/config needed for the currently selected AI provider!
-      let aiAuthBlock = '';
-      if (c.ai_provider === 'OpenRouterApi') {
-        aiAuthBlock = `<div style="display:flex;gap:8px"><input type="${masked}" class="input" value="${esc(c.openrouter_api_key || '')}" placeholder="OpenRouter API Key (sk-or-...)" onchange="W.patchCfg({openrouter_api_key:this.value.trim()})" /><button class="btn btn-sm" onclick="W.toggleShowKeys()">${ui.showKeys ? 'Hide' : 'Reveal'}</button></div>`;
-      } else if (c.ai_provider === 'OpenAiApi') {
-        aiAuthBlock = `<div style="display:flex;gap:8px"><input type="${masked}" class="input" value="${esc(c.openai_api_key || '')}" placeholder="OpenAI API Key (sk-...)" onchange="W.patchCfg({openai_api_key:this.value})" /><button class="btn btn-sm" onclick="W.toggleShowKeys()">${ui.showKeys ? 'Hide' : 'Reveal'}</button></div>`;
-      } else if (c.ai_provider === 'AnthropicApi') {
-        aiAuthBlock = `<div style="display:flex;gap:8px"><input type="${masked}" class="input" value="${esc(c.anthropic_api_key || '')}" placeholder="Anthropic API Key (sk-ant-...)" onchange="W.patchCfg({anthropic_api_key:this.value})" /><button class="btn btn-sm" onclick="W.toggleShowKeys()">${ui.showKeys ? 'Hide' : 'Reveal'}</button></div>`;
-      } else if (c.ai_provider === 'GroqLlmApi') {
-        aiAuthBlock = `<div style="display:flex;gap:8px"><input type="${masked}" class="input" value="${esc(c.groq_api_key || '')}" placeholder="Groq API Key (gsk_...)" onchange="W.patchCfg({groq_api_key:this.value})" /><button class="btn btn-sm" onclick="W.toggleShowKeys()">${ui.showKeys ? 'Hide' : 'Reveal'}</button></div>`;
-      } else if (c.ai_provider === 'GeminiApi') {
-        aiAuthBlock = `<div style="display:flex;gap:8px"><input type="${masked}" class="input" value="${esc(c.gemini_api_key || '')}" placeholder="Google Gemini API Key (AIza...)" onchange="W.patchCfg({gemini_api_key:this.value})" /><button class="btn btn-sm" onclick="W.toggleShowKeys()">${ui.showKeys ? 'Hide' : 'Reveal'}</button></div>`;
-      } else if (c.ai_provider === 'CustomOpenAiLlm') {
-        aiAuthBlock = `<div class="grid-2"><input class="input" value="${esc(c.custom_llm_url || '')}" placeholder="Chat Completions URL" onchange="W.patchCfg({custom_llm_url:this.value})" /><input type="${masked}" class="input" value="${esc(c.custom_llm_api_key || '')}" placeholder="API Key" onchange="W.patchCfg({custom_llm_api_key:this.value})" /></div>`;
-      } else if (c.ai_provider === 'OllamaLocal') {
-        aiAuthBlock = `<input class="input" value="${esc(c.ollama_url || '')}" placeholder="http://127.0.0.1:11434" onchange="W.patchCfg({ollama_url:this.value})" />`;
-      } else if (c.ai_provider === 'LmStudioLocal') {
-        aiAuthBlock = `<input class="input" value="${esc(c.lm_studio_url || '')}" placeholder="http://127.0.0.1:1234" onchange="W.patchCfg({lm_studio_url:this.value})" />`;
-      }
-
       tabHtml = `
-        <div class="card" style="display:flex;flex-direction:column;gap:14px">
-          <div class="card-head">
-            <h3>AI model</h3>
-            <button class="btn btn-sm btn-quiet" onclick="W.rescanProviders()">Check for connected plans</button>
-          </div>
-          <div class="grid-2">
-            <div>
-              <div class="field-label">Provider</div>
-              <select class="select" onchange="W.setAiProvider(this.value)">
-                ${[...new Set(S.ai_providers.map((p) => p.category))].map((cat) => `<optgroup label="${esc(cat)}">
-                  ${S.ai_providers.filter((p) => p.category === cat).map((p) => `<option value="${p.id}" ${c.ai_provider === p.id ? 'selected' : ''}>${esc(p.label)}${(S.connected_providers || []).some((x) => x.kind === p.id && x.detected) ? ' (connected)' : ''}</option>`).join('')}
-                </optgroup>`).join('')}
-              </select>
-            </div>
-            ${c.ai_provider === 'LocalLlamaCpp' ? '' : aiModelSelect()}
-          </div>
-          ${aiModelNote()}
-          ${aiAuthBlock}
+        <div class="card">
+          <h3>AI for names, summaries and answers</h3>
+          ${aiSetup()}
         </div>
-
-        ${c.ai_provider === 'LocalLlamaCpp' ? `<div class="card">
-          <h3>Offline models</h3>
-          ${renderPluginCards(['Local AI Runtime', 'Local Summary Model (GGUF)'])}
-          <small>Nothing leaves this computer. A summary takes seconds for a short meeting and a few minutes for a long one.</small>
-        </div>` : ''}
 
         <div class="card">
           <h3>What AI does</h3>
@@ -987,7 +1069,7 @@
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap">
               ${upd?.update_available
-                ? `<button class="btn btn-sm btn-matcha" ${S.update_installing ? 'disabled' : ''} onclick="W.installUpdate()">${S.update_installing ? 'Updating...' : `Update v${esc(upd.latest_version)}`}</button>`
+                ? `<button class="btn btn-sm btn-matcha" ${S.update_installing || S.is_recording ? 'disabled' : ''} onclick="W.installUpdate()">${S.update_installing ? 'Updating...' : `Update v${esc(upd.latest_version)}`}</button>`
                 : `<button class="btn btn-sm" ${S.update_checking ? 'disabled' : ''} onclick="W.checkUpdates()">${IC.refresh} ${S.update_checking ? 'Checking...' : 'Check for updates'}</button>`}
             </div>
           </div>
@@ -1077,39 +1159,106 @@
     `<button class="toggle-row" role="switch" aria-checked="${Boolean(on)}" onclick="${onclick}"><span><span>${title}</span><small>${desc}</small></span><span class="switch ${on ? 'on' : ''}"></span></button>`;
 
   // ================= MEMORY VAULT VIEW =================
+  const plain = (text) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  const memDate = (iso) => {
+    const d = new Date(iso);
+    const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' };
+    return `<small class="mem-date">${d.toLocaleDateString(locale(), { month: 'short', day: 'numeric', ...year })}</small>`;
+  };
+  const MEM_KINDS = { Person: 'Person', Fact: 'Fact', Decision: 'Decision', ActionItem: 'Task' };
+  const isTask = (e) => e.kind === 'ActionItem';
+
+  // The full list is asked for when the page opens or the memory changes, and dropped on leaving:
+  // it is the one thing here that keeps growing.
+  const syncMemory = () => {
+    if (ui.view !== 'memory' || S.window_mode === 'mini') { ui.mem = null; ui.memAsked = 0; return; }
+    if (ui.memAsked === S.memory.version) return;
+    ui.memAsked = S.memory.version;
+    send('list_memory');
+  };
+
+  const memActions = (edit, forget) => `<span class="mem-actions">
+    <button class="icon-btn" title="Edit" aria-label="Edit" onclick="${edit}">${IC.edit}</button>
+    <button class="icon-btn danger" title="Forget" aria-label="Forget" onclick="${forget}">${IC.trash}</button></span>`;
+
+  const renderMemEntry = (e, owner) => {
+    if (ui.memEdit?.id === e.id) return `<div class="mem-entry"><textarea id="memEditBox" class="input mem-edit" aria-label="Edit" oninput="W.setMemEdit(this.value)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();W.saveMemEdit()}if(event.key==='Escape')W.editMem()">${esc(ui.memEdit.text)}</textarea>
+      <button class="btn btn-sm btn-primary" onclick="W.saveMemEdit()">Save</button><button class="btn btn-sm" onclick="W.editMem()">Cancel</button></div>`;
+    const source = S.meetings.find((m) => m.id === e.source_meeting_id);
+    return `<div class="mem-entry ${e.completed ? 'done' : ''}">
+      ${isTask(e) ? `<input type="checkbox" aria-label="Done" ${e.completed ? 'checked' : ''} onchange="W.toggleMemDone('${e.id}')" />` : ''}
+      <div class="mem-body"><p translate="no">${esc(e.content)}</p>
+        <div class="mem-meta">${owner ? `<span translate="no">${esc(owner)}</span>` : `<span>${MEM_KINDS[e.kind]}</span>`}${source ? `<button class="link" translate="no" title="Open the meeting" onclick="W.openMeeting('${source.id}')">${esc(source.title)}</button>` : ''}${e.previous && !owner ? `<span class="mem-before"><span>Before:</span> <span translate="no">${esc(e.previous)}</span></span>` : ''}</div>
+      </div>
+      ${memActions(`W.editMem('${e.id}')`, `W.delMem('${e.id}')`)}${memDate(e.updated_at || e.created_at)}
+    </div>`;
+  };
+
+  const renderTopic = (topic) => {
+    const open = ui.memOpen === topic.name;
+    const told = topic.entries.filter((e) => !isTask(e));
+    const gist = (topic.person && told.find((e) => e.kind === 'Person')) || told[0] || topic.entries.find((e) => !e.completed) || topic.entries[0];
+    const name = ui.memName?.from === topic.name
+      ? `<div class="mem-row"><input id="memNameBox" class="input" aria-label="Name" value="${esc(ui.memName.to)}" oninput="W.setMemName(this.value)" onkeydown="if(event.key==='Enter')W.saveMemName();if(event.key==='Escape')W.renameTopic()" />
+          <button class="btn btn-sm btn-primary" onclick="W.saveMemName()">Save</button><button class="btn btn-sm" onclick="W.renameTopic()">Cancel</button></div>`
+      : `<div class="mem-row"><button class="mem-open" aria-expanded="${open}" onclick="W.openTopic(${arg(topic.name)})"><strong translate="no">${esc(topic.name)}</strong><span class="mem-gist" translate="no">${open ? '' : esc(gist.content)}</span></button>
+          ${memActions(`W.renameTopic(${arg(topic.name)})`, `W.forgetTopic(${arg(topic.name)})`)}${memDate(topic.updated)}</div>`;
+    return name + (open ? `<div class="mem-page">${topic.entries.map((e) => renderMemEntry(e)).join('')}</div>` : '');
+  };
+
+  const renderMemSection = (id, title, items, render, extra = '') => {
+    if (!items.length) return '';
+    const open = !ui.memShut[id] || Boolean(ui.memSearch.trim());
+    const shown = 10 + (ui.memMore[id] || 0);
+    return `<section class="mem-section">
+      <div class="mem-head"><button class="disclosure" aria-expanded="${open}" onclick="W.toggleMemSection('${id}')">${open ? IC.down : IC.right}<span>${title}</span><small>${items.length}</small></button>${open ? extra : ''}</div>
+      ${open ? items.slice(0, shown).map(render).join('') : ''}
+      ${open && items.length > shown ? `<button class="link mem-more" onclick="W.moreMem('${id}')">Show ${Math.min(50, items.length - shown)} more</button>` : ''}
+    </section>`;
+  };
+
   const renderMemoryView = () => {
-    const q = ui.memSearch.trim().toLowerCase();
-    const list = (S.memory_entries || []).filter((e) => !q || e.subject.toLowerCase().includes(q) || e.content.toLowerCase().includes(q));
+    const q = plain(ui.memSearch.trim());
+    const has = (text) => !q || plain(text).includes(q);
+    const topics = ui.mem?.topics || [];
+    const tasks = topics.flatMap((topic) => topic.entries.filter((e) => isTask(e) && (has(topic.name) || has(e.content))).map((e) => ({ e, owner: topic.name })));
+    // Tasks are listed by who owns them, so someone known only for a task is a person too.
+    const about = topics.filter((topic) => topic.entries.some((e) => !e.completed) && (has(topic.name) || topic.entries.some((e) => has(e.content))));
+    const isPerson = (topic) => topic.person || topic.entries.every(isTask);
+    const task = ({ e, owner }) => renderMemEntry(e, owner);
+    const add = ui.memNew;
+    const sections = [
+      renderMemSection('tasks', 'Tasks', tasks.filter((x) => !x.e.completed), task),
+      renderMemSection('people', 'People', about.filter(isPerson), renderTopic),
+      renderMemSection('topics', 'Topics', about.filter((topic) => !isPerson(topic)), renderTopic),
+      renderMemSection('done', 'Done tasks', tasks.filter((x) => x.e.completed), task, '<button class="link" onclick="W.clearDoneTasks()">Forget all</button>'),
+    ].join('');
     return `
-      <div style="display:flex;justify-content:space-between;align-items:baseline">
+      <div class="mem-title">
         <h2>Memory</h2>
-        <span style="font-size:12px;color:var(--text-3)">${(S.memory_entries || []).length} saved</span>
+        ${S.memory.can_undo ? '<button class="link" onclick="W.undoMemory()">Undo last change</button>' : ''}
       </div>
-      <div class="card" style="padding:12px 14px;display:flex;gap:8px;flex-wrap:wrap">
-        <select class="select" style="width:130px" onchange="W.setMemField('memKind',this.value)">
-          ${['Person', 'Decision', 'ActionItem', 'Fact'].map((k) => `<option value="${k}" ${ui.memKind === k ? 'selected' : ''}>${k === 'ActionItem' ? 'Task' : k}</option>`).join('')}
-        </select>
-        <input id="memSubj" class="input" style="width:170px" value="${esc(ui.memSubj)}" placeholder="Person or topic" aria-label="Person or topic" oninput="W.setMemField('memSubj',this.value)" />
-        <input id="memContent" class="input" style="flex:1;min-width:200px" value="${esc(ui.memContent)}" placeholder="What should Waffle remember?" aria-label="What to remember" oninput="W.setMemField('memContent',this.value)" onkeydown="if(event.key==='Enter')W.addMemory()" />
-        <button class="btn btn-primary" onclick="W.addMemory()">Add</button>
+      <div class="mem-tools">
+        <input id="memSearch" class="input" value="${esc(ui.memSearch)}" placeholder="Search memory" aria-label="Search memory" oninput="W.setMemSearch(this.value)" />
+        <button class="btn" aria-expanded="${Boolean(add)}" onclick="W.toggleMemNew()">${add ? 'Cancel' : `${IC.plus} Add`}</button>
       </div>
-      ${S.known_voices.length ? `<div class="card">
-        <div class="voices-head"><h3>Voices</h3><button class="link" onclick="W.forgetVoice()">Forget all</button></div>
-        <div class="voice-chips">${S.known_voices.map((p) => `<span class="voice-chip"><span translate="no">${esc(p.name)}</span><button class="icon-btn danger" title="Forget this voice" aria-label="Forget this voice" onclick="W.forgetVoice(${arg(p.id)},${arg(p.name)})">${IC.close}</button></span>`).join('')}</div>
-        ${S.config.voice_memory ? '' : '<small>Voice memory is off, so these are not being used.</small>'}
+      ${add ? `<div class="card mem-new">
+        <select class="select" aria-label="Type" onchange="W.setMemNew('kind',this.value)">${Object.entries(MEM_KINDS).map(([k, label]) => `<option value="${k}" ${add.kind === k ? 'selected' : ''}>${label}</option>`).join('')}</select>
+        <input id="memSubj" class="input" value="${esc(add.subject)}" placeholder="Person or topic" aria-label="Person or topic" oninput="W.setMemNew('subject',this.value)" />
+        <input id="memContent" class="input" value="${esc(add.content)}" placeholder="What should Waffle remember?" aria-label="What to remember" oninput="W.setMemNew('content',this.value)" onkeydown="if(event.key==='Enter')W.addMemory()" />
+        <button class="btn btn-primary" onclick="W.addMemory()">Save</button>
       </div>` : ''}
-      <input id="memSearch" class="input" value="${esc(ui.memSearch)}" placeholder="Search memory" aria-label="Search memory" oninput="W.setMemField('memSearch',this.value)" />
       <div class="workspace-scroll">
-        ${list.length === 0 ? `<div class="empty">Nothing saved yet. Write a summary for a meeting, or add something above.</div>`
-          : list.map((e) => {
-            return `<div class="list-row">
-              ${e.kind === 'ActionItem' ? `<input type="checkbox" ${e.completed ? 'checked' : ''} onchange="W.toggleMemDone('${e.id}')" />` : ''}
-              <span class="list-kind">${e.kind === 'ActionItem' ? 'Task' : esc(e.kind)}</span>
-              <strong translate="no" style="font-size:13px">${esc(e.subject)}</strong>
-              <span translate="no" style="font-size:13px;color:var(--text-2);flex:1;${e.completed ? 'text-decoration:line-through;opacity:0.6' : ''}">${esc(e.content)}</span>
-              <button class="icon-btn danger" title="Delete" aria-label="Delete" onclick="W.delMem('${e.id}')">${IC.trash}</button>
-            </div>`;
-          }).join('')}
+        ${sections || (!ui.mem ? '' : `<div class="empty">${topics.length ? 'Nothing in memory matches.' : 'Nothing saved yet. Write a summary for a meeting, or tell Waffle something below.'}</div>`)}
+        ${S.known_voices.length ? `<div class="card">
+          <div class="voices-head"><h3>Voices</h3><button class="link" onclick="W.forgetVoice()">Forget all</button></div>
+          <div class="voice-chips">${S.known_voices.map((p) => `<span class="voice-chip"><span translate="no">${esc(p.name)}</span><button class="icon-btn danger" title="Forget this voice" aria-label="Forget this voice" onclick="W.forgetVoice(${arg(p.id)},${arg(p.name)})">${IC.close}</button></span>`).join('')}</div>
+          ${S.config.voice_memory ? '' : '<small>Voice memory is off, so these are not being used.</small>'}
+        </div>` : ''}
+      </div>
+      <div class="ask-box mem-ask">
+        <textarea id="memAsk" rows="1" aria-label="Tell Waffle what to remember, correct or forget" placeholder="Tell Waffle what to remember, correct or forget" oninput="W.setMemAsk(this.value)" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();W.changeMemory()}">${esc(ui.memAsk)}</textarea>
+        <button class="btn btn-primary ask-send" title="Send" aria-label="Send" ${S.ai_busy ? 'disabled' : ''} onclick="W.changeMemory()">${IC.up}</button>
       </div>`;
   };
 
@@ -1137,18 +1286,9 @@
   const OB_STEPS = ['language', 'spoken', 'speech', 'ai', 'finish'];
   const inSetup = () => ui.guide || !S.config.onboarding_completed;
 
-  const OB_STT_KEYS = { Groq: ['groq_api_key', 'console.groq.com/keys'], Deepgram: ['deepgram_api_key', 'console.deepgram.com'], OpenAI: ['openai_api_key', 'platform.openai.com/api-keys'] };
-  const OB_AI_KEYS = {
-    OpenRouterApi: ['OpenRouter', 'openrouter_api_key', 'openrouter.ai/keys'],
-    AnthropicApi: ['Anthropic', 'anthropic_api_key', 'console.anthropic.com'],
-    OpenAiApi: ['OpenAI', 'openai_api_key', 'platform.openai.com/api-keys'],
-    GeminiApi: ['Google Gemini', 'gemini_api_key', 'aistudio.google.com/apikey'],
-    GroqLlmApi: ['Groq', 'groq_api_key', 'console.groq.com/keys'],
-  };
-  const OB_PLANS = { ClaudeSubscription: 'Claude', CodexSubscription: 'ChatGPT', AntigravitySubscription: 'Google Antigravity', GeminiCliSubscription: 'Gemini', LocalLlamaCpp: 'Offline model', OllamaLocal: 'Ollama', LmStudioLocal: 'LM Studio' };
+  const OB_STT_KEYS = { Groq: 'groq_api_key', Deepgram: 'deepgram_api_key', OpenAI: 'openai_api_key' };
   const plugin = (id) => (S.plugins || []).find((p) => p.id === id);
-  const obKeyOk = () => Boolean((S.config[OB_STT_KEYS[ui.obCloud][0]] || '').trim());
-  const obAiKind = () => (ui.obAi === 'key' ? ((S.config[OB_AI_KEYS[ui.obKeyKind][1]] || '').trim() ? ui.obKeyKind : '') : ui.obAi);
+  const obKeyOk = () => Boolean((S.config[OB_STT_KEYS[ui.obCloud]] || '').trim());
 
   // Result of trying the key or plan for real. `retry` is the action behind "Check again".
   const checkLine = (what, provider, retry) => {
@@ -1156,13 +1296,13 @@
     if (!r || r.provider !== provider) return `<div class="check-line"><button class="link" onclick="${retry}">Check that it works</button></div>`;
     if (r.state === 'checking') return '<div class="check-line" role="status"><span class="pulse-dot"></span>Checking. This can take a few seconds.</div>';
     if (r.state === 'ok') return '<div class="check-line ok" role="status">Working</div>';
-    return `<div class="check-line failed" role="alert"><span>${esc(r.message)}</span> <button class="link" onclick="${retry}">Check again</button></div>`;
+    return `<div class="check-line failed" role="alert"><span>${esc(t(r.message))}</span> <button class="link" onclick="${retry}">Check again</button></div>`;
   };
   // A plan's default model may not be available to this account; offer others when the check fails.
   const modelPicker = (kind) => {
     const models = aiList().models.length ? aiList().models : aiPresets(kind);
     if (models.length < 2 || models.length > 40 || (S.checks?.ai?.state !== 'failed' && models[0].id === S.config.ai_model)) return '';
-    return `<select class="select" style="margin-top:8px" translate="no" aria-label="Model" onchange="W.setObAiModel(this.value)">${models.map((m) => `<option value="${esc(m.id)}" ${S.config.ai_model === m.id ? 'selected' : ''}>${esc(optionText(m))}</option>`).join('')}</select>`;
+    return `<select class="select" translate="no" aria-label="Model" onchange="W.setAiModel(this.value)">${models.map((m) => `<option value="${esc(m.id)}" ${S.config.ai_model === m.id ? 'selected' : ''}>${esc(optionText(m))}</option>`).join('')}</select>`;
   };
   const obChoice = (on, title, detail, onclick, aside = '') => `<button class="choice-card ${on ? 'active' : ''}" role="radio" aria-checked="${on}" onclick="${onclick}">
     <span><strong>${esc(title)}</strong><small>${esc(detail)}</small></span>${aside}</button>`;
@@ -1326,7 +1466,7 @@
 
   const obSpeech = () => {
     const c = S.config;
-    const [field, site] = OB_STT_KEYS[ui.obCloud];
+    const field = OB_STT_KEYS[ui.obCloud];
     const p = plugin(S.recommended_speech);
     const on = ui.obStt === 'offline' && obModelId() === p.id;
     const wrong = mistakes(p);
@@ -1356,45 +1496,18 @@
             <select class="select" aria-label="Service" onchange="W.setObCloud(this.value)">${Object.keys(OB_STT_KEYS).map((id) => `<option ${ui.obCloud === id ? 'selected' : ''}>${id}</option>`).join('')}</select>
             <input id="obSttKey" type="password" class="input" aria-label="API key" value="${esc(c[field] || '')}" placeholder="Paste your API key" onchange="W.saveObSttKey(this.value)" />
           </div>
-          ${obKeyOk() ? checkLine('stt', ui.obCloud, 'W.checkStt()') : `<small>Get a key at <span class="selectable">${site}</span></small>`}
+          ${obKeyOk() ? checkLine('stt', ui.obCloud, 'W.checkStt()') : `<button class="btn btn-sm" onclick="W.openKeyPage('${ui.obCloud}')">Get a key</button>`}
         </div>` : ''}
       </div>` : ''}`;
   };
 
-  const obAi = () => {
-    const c = S.config;
-    const found = (S.connected_providers || []).filter((p) => p.detected);
-    const has = (kind) => found.some((p) => p.kind === kind);
-    const kind = obAiKind();
-    const [, field, site] = OB_AI_KEYS[ui.obKeyKind];
-    const installs = [['ClaudeSubscription', 'irm https://claude.ai/install.ps1 | iex', 'claude'], ['CodexSubscription', 'npm install -g @openai/codex', 'codex login']].filter(([id]) => !has(id));
-    return `
+  const obAi = () => `
       <div>
         <h2>Add an AI for summaries</h2>
         <p>Optional. It names your meetings, writes summaries and answers questions. Transcripts are sent to the one you choose.</p>
       </div>
-      <div class="choice-list" role="radiogroup" aria-label="AI">
-        ${found.map((p) => `${obChoice(ui.obAi === p.kind, OB_PLANS[p.kind] || p.label, p.kind.endsWith('Subscription') ? 'Uses your existing plan' : 'Runs on this computer', `W.setObAi('${p.kind}')`)}
-          ${ui.obAi === p.kind ? `<div class="choice-more">${checkLine('ai', p.kind, 'W.checkAi()')}${modelPicker(p.kind)}</div>` : ''}`).join('')}
-        ${obChoice(ui.obAi === 'key', 'Use an API key', 'OpenRouter, Anthropic, OpenAI, Gemini or Groq', "W.setObAi('key')")}
-        ${ui.obAi === 'key' ? `<div class="choice-more">
-          <div class="key-row">
-            <select class="select" aria-label="Service" onchange="W.setObKeyKind(this.value)">${Object.entries(OB_AI_KEYS).map(([id, [name]]) => `<option value="${id}" ${ui.obKeyKind === id ? 'selected' : ''}>${name}</option>`).join('')}</select>
-            <input id="obAiKey" type="password" class="input" aria-label="API key" value="${esc(c[field] || '')}" placeholder="Paste your API key" onchange="W.saveObAiKey(this.value)" />
-          </div>
-          ${kind ? checkLine('ai', kind, 'W.checkAi()') : `<small>Get a key at <span class="selectable">${site}</span></small>`}
-        </div>` : ''}
-      </div>
-      ${installs.length ? `<div class="plan-help">
-        <h3>Have a ${installs.map(([id]) => OB_PLANS[id]).join(' or ')} plan?</h3>
-        <p>Install its command-line app, sign in once, then look again.</p>
-        ${installs.map(([id, install, login]) => `<div class="plan-step"><strong>${OB_PLANS[id]}</strong>
-          <span>In PowerShell, run <code class="selectable">${esc(install)}</code> then <code class="selectable">${login}</code></span>
-          <button class="btn btn-sm" aria-label="Copy the ${OB_PLANS[id]} install command" onclick="W.copyText(${arg(install)})">Copy</button></div>`).join('')}
-        <button class="btn btn-sm" onclick="W.rescanProviders()">Look again</button>
-      </div>` : ''}
+      ${aiSetup()}
       ${obDownloads()}`;
-  };
 
   const obFinish = () => {
     const c = S.config;
@@ -1402,14 +1515,17 @@
     const offlineOk = speechReady(plugin(obModelId()));
     const cloudOk = obKeyOk() && S.checks?.stt?.state !== 'failed';
     const sttOk = ui.obStt === 'cloud' ? cloudOk : offlineOk;
-    const kind = obAiKind();
+    const kind = aiPicked();
     const aiCheck = S.checks?.ai?.provider === kind ? S.checks.ai.state : '';
-    const row = (name, value, state) => `<div class="recap-row"><span>${name}</span><span>${esc(value)}</span><span class="pill ${state === 'Ready' ? 'pill-matcha' : state === 'Needs attention' ? 'pill-berry' : ''}">${state}</span></div>`;
+    // `step` is where to fix it.
+    const row = (name, value, state, step) => `<div class="recap-row"><span>${name}</span><span>${esc(value)}</span>${step && state === 'Needs attention' ? `<button class="btn btn-sm" onclick="W.obGo('${step}')">Fix</button>` : ''}<span class="pill ${state === 'Ready' ? 'pill-matcha' : state === 'Needs attention' ? 'pill-berry' : ''}">${state}</span></div>`;
     const sttRow = ui.obStt === 'cloud'
       ? row('Transcription', ui.obCloud, cloudOk ? 'Ready' : 'Needs attention')
       : row('Transcription', plugin(obModelId())?.speech?.title || plugin(obModelId())?.name || '', offlineOk ? 'Ready' : downloads ? 'Downloading' : 'Needs attention');
-    const aiRow = row('AI', kind ? (OB_PLANS[kind] || OB_AI_KEYS[kind][0]) : 'None',
-      !kind ? 'Off' : aiCheck === 'failed' ? 'Needs attention' : aiCheck === 'ok' ? 'Ready' : aiCheck === 'checking' ? 'Checking' : 'Not checked');
+    const state = aiState(kind);
+    const aiRow = S.connecting ? row('AI', aiName(S.connecting.kind), 'Connecting')
+      : !kind || state === 'missing' ? row('AI', 'None', 'Off')
+      : row('AI', aiName(kind), state === 'signed_out' || aiCheck === 'failed' ? 'Needs attention' : { ok: 'Ready', checking: 'Checking' }[aiCheck] || 'Not checked', 'ai');
     return `
       <div>
         <h2>${downloads ? 'Almost ready' : sttOk ? 'Ready for your first meeting' : 'Transcription is not ready yet'}</h2>
@@ -1437,7 +1553,7 @@
     const step = ui.obStep;
     const ob = OB_STEPS[step];
     const next = ob === 'speech' && ui.obStt === 'offline' && !speechReady(plugin(obModelId())) ? 'Download and continue'
-      : ob === 'ai' && !obAiKind() ? 'Continue without AI' : ob === 'finish' ? 'Open Waffle' : 'Continue';
+      : ob === 'ai' && !aiInUse() && !S.connecting ? 'Continue without AI' : ob === 'finish' ? 'Open Waffle' : 'Continue';
     const blocked = (ob === 'spoken' && !S.config.spoken_languages.length) || (ob === 'speech' && ui.obStt === 'cloud' && !obKeyOk());
     return `
       <div class="onboard-backdrop">
@@ -1480,7 +1596,6 @@
             <span id="titlebarStatus" class="titlebar-status" data-drag>${esc(S.status_line)}</span>
           </div>
           <div class="titlebar-actions">
-            ${S.update_info?.update_available ? `<button class="btn btn-sm btn-matcha" style="margin-right:4px" ${S.update_installing ? 'disabled' : ''} onclick="W.installUpdate()">${S.update_installing ? 'Updating...' : `Update v${esc(S.update_info.latest_version)}`}</button>` : ''}
             <button class="icon-btn" title="Show the recorder bar" aria-label="Show the recorder bar" onclick="W.setMode('mini')">${IC.popout}</button>
             <button class="icon-btn" title="Switch light or dark" aria-label="Switch light or dark" onclick="W.toggleTheme()">${S.config.dark_mode ? IC.sun : IC.moon}</button>
             <button class="icon-btn" title="Minimize" aria-label="Minimize" onclick="W.minimize()">${IC.minus}</button>
@@ -1501,7 +1616,7 @@
               <button class="nav-item ${ui.view === 'ask' ? 'active' : ''}" onclick="W.setView('ask')">${IC.chat}<span>Ask</span></button>
               <button class="nav-item ${ui.view === 'meetings' ? 'active' : ''}" onclick="W.setView('meetings')">${IC.doc}<span>Meetings</span></button>
               <button class="nav-item ${ui.view === 'calendar' ? 'active' : ''}" onclick="W.setView('calendar')">${IC.cal}<span>Calendar</span></button>
-              <button class="nav-item ${ui.view === 'memory' ? 'active' : ''}" onclick="W.setView('memory')">${IC.brain}<span>Memory</span>${(S.memory_entries || []).length ? `<span class="nav-badge">${S.memory_entries.length}</span>` : ''}</button>
+              <button class="nav-item ${ui.view === 'memory' ? 'active' : ''}" onclick="W.setView('memory')">${IC.brain}<span>Memory</span>${S.memory.open_tasks ? `<span class="nav-badge" title="Open tasks">${S.memory.open_tasks}</span>` : ''}</button>
             </div>
             <div class="search-box">
               ${IC.search}
@@ -1531,13 +1646,14 @@
               }).join('')}
             </div>
             <div class="sidebar-footer">
-              <button class="nav-item ${ui.view === 'settings' ? 'active' : ''}" onclick="W.setView('settings')">${IC.sliders}<span>Settings</span></button>
+              ${renderUpdateCard()}
+              <button class="nav-item ${ui.view === 'settings' ? 'active' : ''}" onclick="W.setView('settings')">${IC.sliders}<span>Settings</span>${updateReady() && updatePostponed() ? '<span class="nav-badge update-badge">Update</span>' : ''}</button>
             </div>
           </aside>
 
           <main class="main">
             <div class="main-inner ${(ui.view === 'ask' || ui.view === 'settings' || ui.view === 'memory' || ui.view === 'benchmarks') ? 'narrow' : ''}">
-              ${S.last_error ? `<div class="error-banner"><span>${esc(S.last_error)}</span><button class="btn btn-sm" onclick="W.dismissError()">Dismiss</button></div>` : ''}
+              ${S.last_error ? `<div class="error-banner"><span>${esc(S.last_error)}</span><div class="row-gap">${aiState(S.config.ai_provider) === 'signed_out' ? `<button class="btn btn-sm btn-primary" onclick="W.fixSignIn()">Sign in</button>` : ''}<button class="btn btn-sm" onclick="W.dismissError()">Dismiss</button></div></div>` : ''}
               ${S.language_warning ? `<div class="error-banner" style="background:var(--primary-soft);border-color:var(--primary);color:var(--text)"><span>⚠ ${esc(S.language_warning)}</span><button class="btn btn-sm btn-primary" onclick="W.switchMultilingual()">Switch model</button></div>` : ''}
               ${viewHtml}
             </div>
@@ -1564,6 +1680,7 @@
     const ae = document.activeElement;
     const focusId = (ae && (ae.id === 'askInput' || ae.id === 'askFind' || ae.id === 'aiFind' || ae.id === 'sidebarSearch' || ae.id === 'memSearch')) ? ae.id : null;
     const selPos = focusId ? ae.selectionStart : null;
+    syncMemory();
     root.innerHTML = S.window_mode === 'mini' ? renderMini() : renderDashboard();
     Translate.page(root, uiLang());
     SCROLLERS.forEach((q, i) => {
@@ -1655,6 +1772,7 @@
     },
     checkUpdates: () => send('check_updates'),
     installUpdate: () => send('install_update'),
+    postponeUpdate: () => { ui.updateLater = S.update_info.latest_version; render(); },
     setRunAtStartup: (enabled) => send('set_run_at_startup', { enabled }),
     installApp: () => send('install_app_shortcuts'),
     openDataFolder: () => send('open_data_folder'),
@@ -1669,17 +1787,16 @@
       if (OB_STT_KEYS[c.provider]) ui.obCloud = c.provider;
       ui.obModel = activeSpeech()?.installed ? activeSpeech().id : '';
       ui.obAdvanced = ui.obStt === 'cloud' || Boolean(ui.obModel && ui.obModel !== S.recommended_speech);
-      ui.obAi = OB_AI_KEYS[c.ai_provider] ? 'key' : (S.connected_providers || []).some((p) => p.kind === c.ai_provider && p.detected) ? c.ai_provider : '';
-      if (OB_AI_KEYS[c.ai_provider]) ui.obKeyKind = c.ai_provider;
+      ui.aiOpen = null;
       render();
     },
     obNext: () => {
       const ob = OB_STEPS[ui.obStep];
       if (ob === 'finish') { W.finishOnboarding(); return; }
-      if (ob === 'language' && !S.config.spoken_languages.length) patchConfig({ spoken_languages: [uiLang()] });
+      if (ob === 'language' && !S.config.spoken_languages.length) patchConfig({ spoken_languages: [...new Set([uiLang(), navigator.language.slice(0, 2)])].filter((l) => COMMON_LANGUAGES.includes(l)) });
       if (ob === 'speech') {
         if (ui.obStt === 'offline') W.downloadObModel();
-        else if (S.config.provider !== ui.obCloud) W.saveObSttKey(S.config[OB_STT_KEYS[ui.obCloud][0]]);
+        else if (S.config.provider !== ui.obCloud) W.saveObSttKey(S.config[OB_STT_KEYS[ui.obCloud]]);
         send('rescan_providers');
       }
       ui.obStep += 1;
@@ -1687,6 +1804,7 @@
     },
     downloadObModel: () => send('setup_speech', { model_id: obModelId() }),
     obPrev: () => { ui.obStep = Math.max(0, ui.obStep - 1); render(); },
+    obGo: (step) => { ui.obStep = OB_STEPS.indexOf(step); ui.aiOpen = null; render(); },
     setObStt: (choice) => { ui.obStt = choice; render(); },
     setObModel: (id) => { ui.obModel = id; ui.obStt = 'offline'; render(); },
     toggleObAdvanced: () => { ui.obAdvanced = !ui.obAdvanced; render(); },
@@ -1717,25 +1835,44 @@
     setObCloud: (id) => { ui.obCloud = id; render(); },
     saveObSttKey: (value) => {
       const key = value.trim();
-      const field = OB_STT_KEYS[ui.obCloud][0];
+      const field = OB_STT_KEYS[ui.obCloud];
       const model = S.stt_providers.find((p) => p.id === ui.obCloud)?.default_model;
       patchConfig(key ? { provider: ui.obCloud, model, language: 'auto', [field]: key } : { [field]: '' });
       if (key) W.checkStt(); else render();
     },
     checkStt: () => send('check_stt'),
-    // Picking an AI turns on automatic names and tries it for real. Picking it again removes it.
-    setObAi: (id) => {
-      ui.obAi = ui.obAi === id ? '' : id;
-      const kind = obAiKind();
-      if (kind) {
-        patchConfig({ ai_provider: kind, ai_model: S.ai_providers.find((p) => p.id === kind)?.default_model || '', auto_name_meetings: true });
-        W.checkAi();
-      } else patchConfig({ auto_name_meetings: false });
+    // Opens a group, and picks it when it is ready to use.
+    openAi: (group) => {
+      const opened = aiOpen() !== group;
+      ui.aiOpen = opened ? group : '';
+      const kind = group === 'key' ? aiKeyKind() : group === 'local' ? aiLocalKind() : group;
+      if (opened && aiState(kind) === 'ready') W.useAi(kind); else render();
+    },
+    useAi: (kind) => {
+      if (kind === aiPicked()) return render();
+      if (kind === 'LocalLlamaCpp') return W.usePlugin(offlineModels().find((p) => p.installed).id);
+      patchConfig({ ai_provider: kind, ai_model: S.ai_providers.find((p) => p.id === kind).default_model, ...(S.config.onboarding_completed ? {} : { auto_name_meetings: true }) });
+      loadAiModels();
+      W.checkAi();
       render();
     },
-    setObKeyKind: (kind) => { ui.obKeyKind = kind; ui.obAi = ''; W.setObAi('key'); },
-    saveObAiKey: (value) => { patchConfig({ [OB_AI_KEYS[ui.obKeyKind][1]]: value.trim() }); ui.obAi = ''; W.setObAi('key'); },
-    setObAiModel: (ai_model) => { patchConfig({ ai_model }); W.checkAi(); },
+    dropAi: () => { ui.aiOpen = ''; patchConfig({ auto_name_meetings: false }); render(); },
+    setAiKey: (kind) => { ui.aiKey = kind; if (aiState(kind) === 'ready') W.useAi(kind); else render(); },
+    saveAiKey: (value) => {
+      const kind = aiKeyKind();
+      patchConfig({ [AI_KEYS[kind]]: value.trim() });
+      if (aiState(kind) !== 'ready') return render();
+      if (kind !== aiPicked()) return W.useAi(kind);
+      loadAiModels(true);
+      W.checkAi();
+    },
+    setAiLocal: (kind) => { ui.aiLocal = kind; if (aiState(kind) === 'ready') W.useAi(kind); else render(); },
+    saveAiUrl: (field, value) => { patchConfig({ [field]: value.trim() }); send('rescan_providers'); if (aiInUse()) loadAiModels(true); render(); },
+    openKeyPage: (kind) => send('open_key_page', { kind }),
+    connectAi: (kind, terminal = false) => send('connect_ai', { kind, terminal }),
+    cancelConnect: () => send('cancel_connect'),
+    fixSignIn: () => { ui.aiOpen = null; W.openSettingsTab('ai'); W.connectAi(S.config.ai_provider); },
+    setAiModel: (ai_model) => { patchConfig({ ai_model }); W.checkAi(); },
     checkAi: () => send('check_ai'),
     finishOnboarding: () => { ui.guide = false; patchConfig({ onboarding_completed: true, ui_language: uiLang() }); render(); },
     setSearch: (v) => { ui.search = v; render(); },
@@ -1781,18 +1918,10 @@
     forgetVoice: (id, name) => {
       if (confirm(t(id ? `Forget the voice of ${name}?` : 'Forget every voice?'))) send('forget_voice', { id });
     },
-    patchCfg: (changes) => {
-      patchConfig(changes);
-      if (Object.keys(changes).some((k) => /^(?!deepgram).*_api_key$|^(custom_llm|ollama|lm_studio)_url$/.test(k))) loadAiModels(true);
-    },
+    patchCfg: (changes) => patchConfig(changes),
     setSttProvider: (provider) => {
       const info = S.stt_providers.find((p) => p.id === provider);
       patchConfig({ provider, model: info?.default_model || '' });
-    },
-    setAiProvider: (ai_provider) => {
-      const info = S.ai_providers.find((p) => p.id === ai_provider);
-      patchConfig({ ai_provider, ai_model: info?.default_model || '' });
-      loadAiModels();
     },
     setTpl: (tpl) => patchConfig({ default_summary_template: tpl }),
     pickAiModel: (el) => {
@@ -1802,7 +1931,7 @@
     },
     setAiFind: (v) => { ui.aiFind = v; render(); },
     reloadAiModels: () => { loadAiModels(true); render(); },
-    rescanProviders: () => { send('rescan_providers'); toast('Checked for connected plans'); },
+    rescanProviders: () => send('rescan_providers'),
     refreshDevices: () => send('refresh_devices'),
     genSummary: () => { ui.editSummary = false; send('generate_summary'); },
     setAskInput: (v) => { ui.askInput = v; },
@@ -1827,12 +1956,35 @@
     dlPlugin: (id) => send('download_plugin', { id }),
     removePlugin: (id) => send('remove_plugin', { id }),
     usePlugin: (id) => send('use_plugin', { id }),
-    setMemField: (k, v) => { ui[k] = v; if (k === 'memSearch') render(); },
+    setMemSearch: (v) => { ui.memSearch = v; render(); },
+    toggleMemSection: (id) => { ui.memShut[id] = !ui.memShut[id]; render(); },
+    moreMem: (id) => { ui.memMore[id] = (ui.memMore[id] || 0) + 50; render(); },
+    openTopic: (name) => { ui.memOpen = ui.memOpen === name ? '' : name; ui.memEdit = null; render(); },
+    toggleMemNew: () => { ui.memNew = ui.memNew ? null : { kind: 'Fact', subject: '', content: '' }; render(); document.getElementById('memSubj')?.focus(); },
+    setMemNew: (field, v) => { ui.memNew[field] = v; },
     addMemory: () => {
-      if (!ui.memContent.trim()) return;
-      send('add_memory', { kind: ui.memKind, subject: ui.memSubj, content: ui.memContent });
-      ui.memSubj = ''; ui.memContent = '';
+      const { kind, subject, content } = ui.memNew;
+      const missing = !subject.trim() ? 'memSubj' : !content.trim() ? 'memContent' : '';
+      if (missing) return document.getElementById(missing).focus();
+      ui.memNew = null;
+      send('add_memory', { kind, subject, content });
     },
+    editMem: (id) => {
+      const e = id && ui.mem.topics.flatMap((topic) => topic.entries).find((x) => x.id === id);
+      ui.memEdit = e ? { id, text: e.content } : null;
+      render();
+      document.getElementById('memEditBox')?.focus();
+    },
+    setMemEdit: (v) => { ui.memEdit.text = v; },
+    saveMemEdit: () => { const { id, text } = ui.memEdit; ui.memEdit = null; send('edit_memory', { id, content: text }); },
+    renameTopic: (name) => { ui.memName = name ? { from: name, to: name } : null; render(); document.getElementById('memNameBox')?.select(); },
+    setMemName: (v) => { ui.memName.to = v; },
+    saveMemName: () => { const names = ui.memName; ui.memName = null; send('rename_topic', names); },
+    forgetTopic: (name) => send('forget_topic', { name }),
+    clearDoneTasks: () => send('clear_done_tasks'),
+    undoMemory: () => send('undo_memory'),
+    setMemAsk: (v) => { ui.memAsk = v; },
+    changeMemory: () => { if (!S.ai_busy && ui.memAsk.trim()) send('change_memory', { request: ui.memAsk }); },
     toggleMemDone: (id) => send('toggle_memory_done', { id }),
     delMem: (id) => send('delete_memory', { id }),
     setCalMode: (m) => { ui.calMode = m; render(); },

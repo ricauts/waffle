@@ -45,9 +45,22 @@ fn budget(provider: AiProviderKind) -> usize {
     if provider.runs_here() { 20_000 } else { 120_000 }
 }
 
+/// The letter without its accent.
+pub fn plain(c: char) -> char {
+    match c {
+        'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+        'é' | 'è' | 'ê' | 'ë' => 'e',
+        'í' | 'ì' | 'î' | 'ï' => 'i',
+        'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+        'ú' | 'ù' | 'û' | 'ü' => 'u',
+        'ç' => 'c',
+        c => c,
+    }
+}
+
 /// Calls `each` with every word that carries meaning, without accents and cut short so that "sensores"
 /// finds "sensor". Whole libraries go through here, so it reuses one buffer.
-fn each_word(text: &str, mut each: impl FnMut(&str)) {
+pub fn each_word(text: &str, mut each: impl FnMut(&str)) {
     const COMMON: &[&str] = &[
         "the", "and", "for", "that", "this", "with", "from", "have", "were", "what", "when", "who", "how", "did",
         "was", "are", "you", "about", "que", "los", "las", "una", "por", "para", "con", "como", "cual", "quien",
@@ -57,15 +70,7 @@ fn each_word(text: &str, mut each: impl FnMut(&str)) {
     let mut word = String::new();
     for c in text.chars().flat_map(char::to_lowercase).chain([' ']) {
         if c.is_alphanumeric() {
-            word.push(match c {
-                'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
-                'é' | 'è' | 'ê' | 'ë' => 'e',
-                'í' | 'ì' | 'î' | 'ï' => 'i',
-                'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-                'ú' | 'ù' | 'û' | 'ü' => 'u',
-                'ç' => 'c',
-                c => c,
-            });
+            word.push(plain(c));
             continue;
         }
         let short = word.len() < 3 && word.bytes().all(|b| b.is_ascii_alphabetic());
@@ -205,11 +210,12 @@ pub fn build_prompt(
         user.push('\n');
     }
     if let Some(vault) = memory {
-        let entries = vault.retrieve_relevant(&search, 12);
+        let entries = vault.relevant(&search, 12);
         if !entries.is_empty() {
             user.push_str("## Saved facts\n");
             for e in entries {
-                user.push_str(&format!("- {}: {}\n", e.subject, e.content));
+                let done = if e.completed { " (done)" } else { "" };
+                user.push_str(&format!("- {}: {}{done}\n", e.subject, e.content));
             }
             user.push('\n');
         }

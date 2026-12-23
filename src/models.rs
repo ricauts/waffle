@@ -133,38 +133,19 @@ impl Default for AiProviderKind {
 impl AiProviderKind {
     pub fn label(&self) -> &'static str {
         match self {
-            AiProviderKind::ClaudeSubscription => "Claude Subscription (claude CLI · Plan)",
-            AiProviderKind::CodexSubscription => "OpenAI Codex Subscription (codex CLI · Plan)",
-            AiProviderKind::AntigravitySubscription => "Google Antigravity Plan (agy CLI · Plan)",
-            AiProviderKind::GeminiCliSubscription => "Google Gemini CLI (gemini · Plan)",
-            AiProviderKind::OpenRouterApi => "OpenRouter API (BYOK · 300+ Models)",
-            AiProviderKind::OpenAiApi => "OpenAI API (BYOK)",
-            AiProviderKind::AnthropicApi => "Anthropic API (BYOK)",
-            AiProviderKind::GroqLlmApi => "Groq LLM API (BYOK · Fast & Cheap)",
-            AiProviderKind::GeminiApi => "Google Gemini API (BYOK)",
-            AiProviderKind::CustomOpenAiLlm => "Custom OpenAI-Compatible LLM",
-            AiProviderKind::LocalLlamaCpp => "llama.cpp (offline)",
-            AiProviderKind::OllamaLocal => "Ollama Local Server (127.0.0.1:11434)",
-            AiProviderKind::LmStudioLocal => "LM Studio Local Server (127.0.0.1:1234)",
-        }
-    }
-
-    #[allow(dead_code)]
-    pub fn category(&self) -> &'static str {
-        match self {
-            AiProviderKind::ClaudeSubscription
-            | AiProviderKind::CodexSubscription
-            | AiProviderKind::AntigravitySubscription
-            | AiProviderKind::GeminiCliSubscription => "Connected Plan",
-            AiProviderKind::OpenRouterApi
-            | AiProviderKind::OpenAiApi
-            | AiProviderKind::AnthropicApi
-            | AiProviderKind::GroqLlmApi
-            | AiProviderKind::GeminiApi
-            | AiProviderKind::CustomOpenAiLlm => "BYOK API",
-            AiProviderKind::LocalLlamaCpp
-            | AiProviderKind::OllamaLocal
-            | AiProviderKind::LmStudioLocal => "Local Model",
+            AiProviderKind::ClaudeSubscription => "Claude",
+            AiProviderKind::CodexSubscription => "ChatGPT",
+            AiProviderKind::AntigravitySubscription => "Google Antigravity",
+            AiProviderKind::GeminiCliSubscription => "Gemini CLI",
+            AiProviderKind::OpenRouterApi => "OpenRouter",
+            AiProviderKind::OpenAiApi => "OpenAI",
+            AiProviderKind::AnthropicApi => "Anthropic",
+            AiProviderKind::GroqLlmApi => "Groq",
+            AiProviderKind::GeminiApi => "Google Gemini",
+            AiProviderKind::CustomOpenAiLlm => "Custom service",
+            AiProviderKind::LocalLlamaCpp => "Offline model",
+            AiProviderKind::OllamaLocal => "Ollama",
+            AiProviderKind::LmStudioLocal => "LM Studio",
         }
     }
 

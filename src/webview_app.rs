@@ -3,9 +3,10 @@
 //! Zero Electron, zero Node.js — embeds the modern minimalist Glass UI right inside `waffle.exe`
 //! using Windows' built-in Edge WebView2 for razor-sharp DirectWrite typography & real frosted glass.
 
+use crate::ai::connect::{connect, explain, plan, PlanState, Stage};
 use crate::ai::catalog::{list_models, model_name, presets, ModelOption};
 use crate::ai::{
-    apply_memories_from_ai_output, build_summary_prompt, build_title_prompt,
+    build_summary_prompt, build_title_prompt,
     clean_title, is_ai_configured, probe_connected_providers, run_ai_completion, strip_memory_tags_for_display,
     ConnectedProviderStatus,
 };
@@ -60,6 +61,8 @@ const STYLES_CSS: &str = include_str!("../ui/styles.css");
 const I18N_JS: &str = include_str!("../ui/i18n.js");
 const APP_JS: &str = include_str!("../ui/app.js");
 
+const UPDATE_CHECK_EVERY: std::time::Duration = std::time::Duration::from_secs(6 * 60 * 60);
+
 /// Recorder bar size in logical pixels.
 const PILL_SIZE: LogicalSize<f64> = LogicalSize::new(196.0, 34.0);
 
@@ -86,10 +89,13 @@ enum UserEvent {
     /// Event from a background import/re-transcription, tagged with the job's cancel flag (its identity).
     JobEv(Arc<AtomicBool>, PipelineEvent),
     PluginDl(DownloadUpdate),
-    /// Audio devices and AI plans found on this computer.
-    Probed(AudioDeviceList, Vec<ConnectedProviderStatus>),
+    /// Audio devices and AI plans found on this computer, and whether the plans were asked who is signed in.
+    Probed(AudioDeviceList, Vec<ConnectedProviderStatus>, bool),
+    /// A plan being connected got to another stage, and how it ended. Tagged with its cancel flag.
+    ConnectStage(Arc<AtomicBool>, Stage),
+    Connected(Arc<AtomicBool>, Result<(), String>),
     /// Setup check that finished: which one, its sequence number, and the error if it failed.
-    Checked(&'static str, u64, Result<(), String>),
+    Checked(&'static str, u64, Result<Option<String>, String>),
     IcsResult(Result<Vec<ScheduledEvent>, String>),
     /// The models an AI provider offers.
     AiModels(AiProviderKind, Result<Vec<ModelOption>, String>),
@@ -98,6 +104,8 @@ enum UserEvent {
     /// Plugin id of a speech model that was timed on this computer, and how it did.
     SpeechTested(String, Result<SpeechTest, String>),
     AiFinished(Result<AiDone, String>),
+    /// The AI's reply to a request to change the memory.
+    MemoryAnswered(Result<String, String>),
     /// A recording was stopped and its last words have been transcribed.
     LiveFinished(String),
     /// Who spoke when in a meeting being recorded.
@@ -164,7 +172,17 @@ struct ConnectedProviderView {
     kind: AiProviderKind,
     label: String,
     detected: bool,
-    detail: String,
+    state: PlanState,
+    /// The app Waffle installs for a plan.
+    app: &'static str,
+}
+
+/// A plan being connected.
+struct Connecting {
+    kind: AiProviderKind,
+    stage: Stage,
+    /// Stops it, and tells its events from those of an earlier attempt.
+    cancel: Arc<AtomicBool>,
 }
 
 /// A background import / re-transcription. New segments are buffered here so the meeting's existing
@@ -202,12 +220,21 @@ struct CoreState {
     ics_syncing: bool,
 
     memory_vault: MemoryVault,
+    /// Goes up with every change, so the Memory page knows when to ask for it again.
+    memory_version: u64,
+    /// The memory before the person last changed it.
+    memory_before: Option<MemoryVault>,
     people: People,
     /// How much speech each speaker had when last compared with the voices Waffle remembers, by
     /// meeting and speaker id.
     voices_checked: BTreeMap<(String, String), u64>,
     voices_busy: bool,
     connected_providers: Vec<ConnectedProviderStatus>,
+    connecting: Option<Connecting>,
+    /// Why the last attempt to connect a plan failed.
+    connect_error: Option<(AiProviderKind, String)>,
+    /// The plan whose last answer was that it needs a new sign-in. Its app may still say it has one.
+    signed_out: Option<AiProviderKind>,
     ai_models: AiModels,
 
     hub_models: Vec<HubModel>,
@@ -296,10 +323,15 @@ impl CoreState {
             scheduled_events: Vec::new(),
             ics_syncing: false,
             memory_vault: MemoryVault::load(),
+            memory_version: 1,
+            memory_before: None,
             people: People::load(),
             voices_checked: BTreeMap::new(),
             voices_busy: false,
             connected_providers: Vec::new(),
+            connecting: None,
+            connect_error: None,
+            signed_out: None,
             ai_models: AiModels::default(),
             hub_models: Vec::new(),
             hub_loading: false,
@@ -329,6 +361,60 @@ impl CoreState {
             update_info: None,
             update_checking: false,
             update_installing: false,
+        }
+    }
+
+    /// A quick look only finds the apps of the plans, so it keeps what is known about who is signed in.
+    fn set_providers(&mut self, mut providers: Vec<ConnectedProviderStatus>, asked_plans: bool) {
+        for now in providers.iter_mut().filter(|p| !asked_plans && p.state == PlanState::Ready && plan(p.kind).is_some()) {
+            if let Some(before) = self.connected_providers.iter().find(|p| p.kind == now.kind && p.state == PlanState::SignedOut) {
+                now.state = before.state;
+            }
+        }
+        self.connected_providers = providers;
+    }
+
+    /// Words an error of the AI for the person, and notes when it asks for a new sign-in.
+    fn ai_error(&mut self, error: &str) -> String {
+        let provider = self.config.ai_provider;
+        let (text, sign_in) = explain(provider, error);
+        if sign_in {
+            self.signed_out = Some(provider);
+        }
+        text
+    }
+
+    fn ai_answered(&mut self) {
+        self.signed_out = self.signed_out.filter(|kind| *kind != self.config.ai_provider);
+    }
+
+    /// Tries the chosen speech service or AI with a tiny real request.
+    fn start_check(&mut self, what: &'static str, proxy: &EventLoopProxy<UserEvent>) {
+        self.check_seq += 1;
+        let seq = self.check_seq;
+        let mut cfg = self.config.clone();
+        cfg.share_meetings_dir_with_plan_cli = false;
+        let provider = if what == "ai" { json!(cfg.ai_provider) } else { json!(cfg.provider) };
+        self.checks.insert(what, SetupCheck { seq, provider, state: "checking", message: String::new() });
+        let p = proxy.clone();
+        self.rt.spawn(async move {
+            let res = if what == "ai" { crate::ai::check_ai(&cfg).await } else { crate::transcribe::check_key(&cfg).await.map(|()| None) };
+            let _ = p.send_event(UserEvent::Checked(what, seq, res));
+        });
+    }
+
+    /// Changes what Waffle remembers at the person's request; it can be undone once.
+    fn change_memory<T>(&mut self, change: impl FnOnce(&mut MemoryVault) -> T) -> T {
+        self.memory_before = Some(self.memory_vault.clone());
+        let result = change(&mut self.memory_vault);
+        self.save_memory();
+        result
+    }
+
+    fn save_memory(&mut self) {
+        self.memory_version += 1;
+        if let Err(e) = self.memory_vault.save() {
+            self.last_error = Some(format!("Memory could not be saved: {e}"));
         }
     }
 
@@ -498,7 +584,8 @@ impl CoreState {
                 kind: p.kind,
                 label: p.kind.label().to_string(),
                 detected: p.detected,
-                detail: p.detail.clone(),
+                state: if self.signed_out == Some(p.kind) && p.state == PlanState::Ready { PlanState::SignedOut } else { p.state },
+                app: plan(p.kind).map_or("", |plan| plan.app),
             })
             .collect();
 
@@ -540,7 +627,6 @@ impl CoreState {
                 json!({
                     "id": p,
                     "label": p.label(),
-                    "category": p.category(),
                     "default_model": p.default_model(),
                     "models": presets(*p),
                 })
@@ -657,7 +743,12 @@ impl CoreState {
             })),
             "scheduled_events": self.scheduled_events,
             "ics_syncing": self.ics_syncing,
-            "memory_entries": self.memory_vault.entries,
+            "memory": json!({
+                "version": self.memory_version,
+                "open_tasks": self.memory_vault.entries.iter()
+                    .filter(|e| e.kind == MemoryKind::ActionItem && !e.completed).count(),
+                "can_undo": self.memory_before.is_some(),
+            }),
             "known_voices": self.people.0.iter().map(|p| json!({
                 "id": p.id,
                 "name": p.name,
@@ -668,6 +759,8 @@ impl CoreState {
             "connected_providers": providers,
             "stt_providers": stt_providers,
             "ai_providers": ai_providers,
+            "connecting": self.connecting.as_ref().map(|c| json!({ "kind": c.kind, "stage": c.stage })),
+            "connect_error": self.connect_error.as_ref().map(|(kind, message)| json!({ "kind": kind, "message": message })),
             "summary_templates": templates,
             "ai_models": self.ai_models,
             "ai_model_name": self.ai_model_name(),
@@ -820,16 +913,21 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
         }
     }
 
-    // Silent background check for newer Waffle GitHub releases on startup
+    // Look for a new version now and then every few hours: Waffle can stay in the tray for days.
     {
         let p = proxy.clone();
         state.lock().unwrap().rt.spawn(async move {
-            let res = check_for_updates().await.map_err(|e| e.to_string());
-            let _ = p.send_event(UserEvent::UpdateChecked(res, false));
+            loop {
+                let res = check_for_updates().await.map_err(|e| e.to_string());
+                if p.send_event(UserEvent::UpdateChecked(res, false)).is_err() {
+                    break;
+                }
+                tokio::time::sleep(UPDATE_CHECK_EVERY).await;
+            }
         });
     }
 
-    spawn_probe(&state, &proxy);
+    spawn_probe(&state, &proxy, false);
 
     let ipc_proxy = proxy.clone();
     let webview = WebViewBuilder::new()
@@ -1035,7 +1133,8 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                             }
                             DownloadUpdate::Finished { plugin_id, message } => {
                                 s.plugin_progress.remove(&plugin_id);
-                                s.connected_providers = probe_connected_providers(&s.config);
+                                let providers = probe_connected_providers(&s.config, false);
+                                s.set_providers(providers, false);
                                 s.status_line = message;
                             }
                             DownloadUpdate::Failed { plugin_id, error } => {
@@ -1124,16 +1223,14 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                         s.ai_busy = false;
                         match res {
                             Ok(done) => {
+                                s.ai_answered();
                                 if done.is_summary {
                                     let added = if s.config.auto_extract_memory_on_summary {
-                                        let n = apply_memories_from_ai_output(
-                                            &done.extracted_raw,
-                                            &mut s.memory_vault,
-                                            done.meeting_id.clone(),
-                                            done.meeting_title.clone(),
-                                        );
+                                        let meeting = done.meeting_id.as_deref().zip(done.meeting_title.as_deref());
+                                        let n = meeting.map_or(0, |m| s.memory_vault.apply(&done.extracted_raw, Some(m)));
                                         if n > 0 {
-                                            let _ = s.memory_vault.save();
+                                            s.memory_before = None; // undoing would lose what was just learned
+                                            s.save_memory();
                                         }
                                         n
                                     } else {
@@ -1147,7 +1244,7 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                                         }
                                     }
                                     s.status_line = format!(
-                                        "Summary ready ({:.1}s). Added to memory: {}",
+                                        "Summary ready ({:.1}s). Changes in memory: {}",
                                         done.latency_ms as f64 / 1000.0,
                                         added
                                     );
@@ -1164,32 +1261,100 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                                 }
                             }
                             Err(e) => {
+                                let e = s.ai_error(&e);
                                 s.status_line = "The AI could not answer.".into();
                                 match s.chat.last_mut().filter(|c| c.is_waiting()) {
                                     Some(asked) => asked.error = e,
-                                    None => s.last_error = Some(format!("AI error: {}", e)),
+                                    None => s.last_error = Some(e),
                                 }
                             }
                         }
                     }
                     push_state(&webview, &state);
                 }
-                UserEvent::Probed(devices, providers) => {
+                UserEvent::MemoryAnswered(res) => {
+                    let changes = {
+                        let mut s = state.lock().unwrap();
+                        s.ai_busy = false;
+                        match res {
+                            Ok(reply) => {
+                                let changes = s.change_memory(|memory| memory.apply(&reply, None));
+                                s.status_line = if changes > 0 { "Memory updated." } else { "Nothing to change in memory." }.into();
+                                Some(changes)
+                            }
+                            Err(e) => {
+                                s.status_line = "The AI could not answer.".into();
+                                s.last_error = Some(s.ai_error(&e));
+                                None
+                            }
+                        }
+                    };
+                    push_state(&webview, &state);
+                    if let Some(n) = changes {
+                        let _ = webview.evaluate_script(&format!("window.__waffleMemoryChanged({n})"));
+                    }
+                }
+                UserEvent::Probed(devices, providers, asked_plans) => {
                     {
                         let mut s = state.lock().unwrap();
                         s.devices = devices;
-                        s.connected_providers = providers;
+                        s.set_providers(providers, asked_plans);
                     }
+                    push_state(&webview, &state);
+                }
+                UserEvent::ConnectStage(attempt, stage) => {
+                    if let Some(c) = state.lock().unwrap().connecting.as_mut().filter(|c| Arc::ptr_eq(&c.cancel, &attempt)) {
+                        c.stage = stage;
+                    }
+                    push_state(&webview, &state);
+                }
+                UserEvent::Connected(attempt, res) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        let Some(done) = s.connecting.take_if(|c| Arc::ptr_eq(&c.cancel, &attempt)) else {
+                            return;
+                        };
+                        match res {
+                            Ok(()) => {
+                                s.signed_out = None;
+                                s.last_error = None;
+                                if let Some(p) = s.connected_providers.iter_mut().find(|p| p.kind == done.kind) {
+                                    p.state = PlanState::Ready;
+                                }
+                                if s.config.ai_provider != done.kind {
+                                    s.config.ai_provider = done.kind;
+                                    s.config.ai_model = done.kind.default_model().into();
+                                }
+                                // During setup, choosing an AI is what turns automatic names on.
+                                s.config.auto_name_meetings |= !s.config.onboarding_completed;
+                                let _ = save_config(&s.config);
+                                s.start_check("ai", &proxy);
+                            }
+                            Err(e) => s.connect_error = Some((done.kind, e)),
+                        }
+                    }
+                    spawn_probe(&state, &proxy, true);
                     push_state(&webview, &state);
                 }
                 UserEvent::Checked(what, seq, res) => {
                     {
                         let mut s = state.lock().unwrap();
-                        let Some(check) = s.checks.get_mut(what).filter(|c| c.seq == seq) else {
+                        if s.checks.get(what).is_none_or(|c| c.seq != seq) {
+                            return;
+                        }
+                        let res = if what == "ai" { res.map_err(|e| s.ai_error(&e)) } else { res };
+                        if what == "ai" && res.is_ok() {
+                            s.ai_answered();
+                        }
+                        if let Ok(Some(model)) = &res {
+                            s.config.ai_model = model.clone();
+                            let _ = save_config(&s.config);
+                        }
+                        let Some(check) = s.checks.get_mut(what) else {
                             return;
                         };
                         match res {
-                            Ok(()) => check.state = "ok",
+                            Ok(_) => check.state = "ok",
                             Err(e) => {
                                 check.state = "failed";
                                 check.message = e;
@@ -1238,8 +1403,8 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                                     s.status_line = "Meeting named from its transcript.".into();
                                 }
                             }
-                            Err(e) if by_user => s.last_error = Some(format!("Could not name the meeting: {}", e)),
-                            Err(e) => s.status_line = format!("Could not auto-name the meeting: {}", e),
+                            Err(e) if by_user => s.last_error = Some(s.ai_error(&e)),
+                            Err(e) => s.status_line = s.ai_error(&e),
                         }
                     }
                     push_state(&webview, &state);
@@ -1250,7 +1415,11 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                         s.update_checking = false;
                         match res {
                             Ok(info) => {
-                                if info.update_available {
+                                let already_shown = s
+                                    .update_info
+                                    .as_ref()
+                                    .is_some_and(|u| u.latest_version == info.latest_version);
+                                if info.update_available && (manual || !already_shown) {
                                     s.status_line = format!("Update available: Waffle v{}", info.latest_version);
                                 } else if manual {
                                     s.status_line = format!("You're up to date (Waffle v{}).", CURRENT_VERSION);
@@ -1301,11 +1470,12 @@ fn set_webview_idle(webview: &wry::WebView, idle: bool) {
 }
 
 /// Look for audio devices and AI plans. Takes about a second, so it must not hold up the window.
-fn spawn_probe(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<UserEvent>) {
+/// `ask_plans` also finds out whether the plans are signed in.
+fn spawn_probe(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<UserEvent>, ask_plans: bool) {
     let config = state.lock().unwrap().config.clone();
     let proxy = proxy.clone();
     std::thread::spawn(move || {
-        let found = UserEvent::Probed(list_audio_devices(), probe_connected_providers(&config));
+        let found = UserEvent::Probed(list_audio_devices(), probe_connected_providers(&config, ask_plans), ask_plans);
         let _ = proxy.send_event(found);
     });
 }
@@ -2272,7 +2442,7 @@ fn handle_ipc(
             push_state(webview, state);
         }
         "refresh_devices" => {
-            spawn_probe(state, proxy);
+            spawn_probe(state, proxy, false);
         }
         "copy_text" => {
             if let Some(text) = req.payload.get("text").and_then(|v| v.as_str()) {
@@ -2280,28 +2450,53 @@ fn handle_ipc(
             }
         }
         "check_stt" | "check_ai" => {
+            state.lock().unwrap().start_check(if req.cmd == "check_ai" { "ai" } else { "stt" }, proxy);
+            push_state(webview, state);
+        }
+        "connect_ai" => {
+            let kind = req.payload.get("kind").and_then(|v| serde_json::from_value::<AiProviderKind>(v.clone()).ok());
+            let terminal = req.payload.get("terminal").and_then(|v| v.as_bool()).unwrap_or(false);
+            let Some(kind) = kind else { return };
             let mut s = state.lock().unwrap();
-            let what = if req.cmd == "check_ai" { "ai" } else { "stt" };
-            s.check_seq += 1;
-            let seq = s.check_seq;
-            let mut cfg = s.config.clone();
-            cfg.share_meetings_dir_with_plan_cli = false;
-            let provider = if what == "ai" { json!(cfg.ai_provider) } else { json!(cfg.provider) };
-            s.checks.insert(what, SetupCheck { seq, provider, state: "checking", message: String::new() });
+            if let Some(before) = s.connecting.take() {
+                before.cancel.store(true, Ordering::Relaxed);
+            }
+            let cancel = Arc::new(AtomicBool::new(false));
+            let missing = s.connected_providers.iter().any(|p| p.kind == kind && p.state == PlanState::Missing);
+            let stage = if missing { Stage::Installing } else { Stage::Browser };
+            s.connecting = Some(Connecting { kind, stage, cancel: cancel.clone() });
+            s.connect_error = None;
             let p = proxy.clone();
-            s.rt.spawn(async move {
-                let res = if what == "ai" {
-                    crate::ai::check_ai(&cfg).await
-                } else {
-                    crate::transcribe::check_key(&cfg).await
-                };
-                let _ = p.send_event(UserEvent::Checked(what, seq, res));
+            s.rt.spawn_blocking(move || {
+                let on_stage = |stage| drop(p.send_event(UserEvent::ConnectStage(cancel.clone(), stage)));
+                let res = connect(kind, terminal, &cancel, on_stage).map_err(|e| e.to_string());
+                let _ = p.send_event(UserEvent::Connected(cancel.clone(), res));
             });
             drop(s);
             push_state(webview, state);
         }
+        "cancel_connect" => {
+            if let Some(attempt) = state.lock().unwrap().connecting.take() {
+                attempt.cancel.store(true, Ordering::Relaxed);
+            }
+            spawn_probe(state, proxy, true); // it may have got as far as installing the app
+            push_state(webview, state);
+        }
+        "open_key_page" => {
+            let kind = req.payload.get("kind").and_then(|v| v.as_str()).unwrap_or("");
+            let page = match kind {
+                "OpenRouterApi" => "https://openrouter.ai/keys",
+                "AnthropicApi" => "https://console.anthropic.com/settings/keys",
+                "OpenAiApi" | "OpenAI" => "https://platform.openai.com/api-keys",
+                "GeminiApi" => "https://aistudio.google.com/apikey",
+                "GroqLlmApi" | "Groq" => "https://console.groq.com/keys",
+                "Deepgram" => "https://console.deepgram.com",
+                _ => return,
+            };
+            open_in_explorer(std::path::Path::new(page));
+        }
         "rescan_providers" => {
-            spawn_probe(state, proxy);
+            spawn_probe(state, proxy, true);
         }
         "list_ai_models" => {
             let mut s = state.lock().unwrap();
@@ -2335,9 +2530,7 @@ fn handle_ipc(
                 return;
             };
             let mem_ctx = if s.config.use_memory_in_ai {
-                let q = format!("{} {}", meeting.title, meeting.notes_markdown);
-                s.memory_vault
-                    .build_context_block(&q, &s.meetings, Some(&meeting.id))
+                s.memory_vault.context_for(&meeting, &s.meetings)
             } else {
                 String::new()
             };
@@ -2430,45 +2623,61 @@ fn handle_ipc(
             state.lock().unwrap().chat.clear();
             push_state(webview, state);
         }
-        "add_memory" => {
-            let kind: MemoryKind = req
-                .payload
-                .get("kind")
-                .and_then(|v| serde_json::from_value(v.clone()).ok())
-                .unwrap_or(MemoryKind::Fact);
-            let subject = req
-                .payload
-                .get("subject")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let content = req
-                .payload
-                .get("content")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if !content.trim().is_empty() {
-                let mut s = state.lock().unwrap();
-                let subj = if subject.trim().is_empty() {
-                    kind.label().to_string()
-                } else {
-                    subject
-                };
-                s.memory_vault
-                    .add_entry(kind, subj, content, None, Some("Manual".into()));
-                let _ = s.memory_vault.save();
-            }
+        "list_memory" => {
+            let page = {
+                let s = state.lock().unwrap();
+                json!({ "version": s.memory_version, "topics": s.memory_vault.topics() }).to_string()
+            };
+            let _ = webview.evaluate_script(&format!("window.__waffleMemory({page})"));
+        }
+        "add_memory" | "edit_memory" | "toggle_memory_done" | "delete_memory" | "rename_topic" | "forget_topic"
+        | "clear_done_tasks" => {
+            let text = |name: &str| req.payload.get(name).and_then(|v| v.as_str()).unwrap_or("").trim();
+            let kind = req.payload.get("kind").and_then(|v| serde_json::from_value(v.clone()).ok());
+            state.lock().unwrap().change_memory(|memory| match req.cmd.as_str() {
+                "add_memory" => {
+                    memory.add(kind.unwrap_or(MemoryKind::Fact), text("subject"), text("content"), None);
+                }
+                "edit_memory" => memory.edit(text("id"), text("content")),
+                "toggle_memory_done" => {
+                    if let Some(e) = memory.entries.iter_mut().find(|e| e.id == text("id")) {
+                        e.completed = !e.completed;
+                    }
+                }
+                "delete_memory" => memory.entries.retain(|e| e.id != text("id")),
+                "rename_topic" => memory.rename_topic(text("from"), text("to")),
+                "forget_topic" => memory.forget_topic(text("name")),
+                _ => memory.entries.retain(|e| !e.completed),
+            });
             push_state(webview, state);
         }
-        "toggle_memory_done" => {
-            if let Some(id) = req.payload.get("id").and_then(|v| v.as_str()) {
-                let mut s = state.lock().unwrap();
-                if let Some(e) = s.memory_vault.entries.iter_mut().find(|e| e.id == id) {
-                    e.completed = !e.completed;
-                }
-                let _ = s.memory_vault.save();
+        "undo_memory" => {
+            let mut s = state.lock().unwrap();
+            if let Some(before) = s.memory_before.take() {
+                s.memory_vault = before;
+                s.save_memory();
             }
+            drop(s);
+            push_state(webview, state);
+        }
+        "change_memory" => {
+            let request = req.payload.get("request").and_then(|v| v.as_str()).unwrap_or("").trim();
+            let mut s = state.lock().unwrap();
+            if request.is_empty() || s.ai_busy {
+                return;
+            }
+            let (sys, usr) = s.memory_vault.change_prompt(request);
+            let mut cfg = s.config.clone();
+            cfg.share_meetings_dir_with_plan_cli = false; // it only needs the memory in the prompt
+            s.ai_busy = true;
+            s.last_error = None;
+            s.status_line = format!("Asking {}…", s.ai_model_name());
+            let p = proxy.clone();
+            s.rt.spawn(async move {
+                let res = run_ai_completion(&cfg, &sys, &usr).await.map(|done| done.text).map_err(|e| e.to_string());
+                let _ = p.send_event(UserEvent::MemoryAnswered(res));
+            });
+            drop(s);
             push_state(webview, state);
         }
         "remember_voice" => {
@@ -2507,14 +2716,6 @@ fn handle_ipc(
                 if let Err(e) = s.people.save() {
                     s.last_error = Some(format!("The voice could not be deleted: {e}"));
                 }
-            }
-            push_state(webview, state);
-        }
-        "delete_memory" => {
-            if let Some(id) = req.payload.get("id").and_then(|v| v.as_str()) {
-                let mut s = state.lock().unwrap();
-                s.memory_vault.entries.retain(|e| e.id != id);
-                let _ = s.memory_vault.save();
             }
             push_state(webview, state);
         }
@@ -2557,8 +2758,10 @@ fn handle_ipc(
                         crate::plugins::PluginCategory::LocalLlmModel => {
                             s.config.ai_provider = AiProviderKind::LocalLlamaCpp;
                             s.config.ai_model = fname;
+                            s.config.auto_name_meetings |= !s.config.onboarding_completed;
                             let _ = save_config(&s.config);
-                            s.status_line = format!("Switched AI summaries to {}", spec.name);
+                            s.start_download("llama-cpp-engine", proxy);
+                            s.start_download(pid, proxy);
                         }
                         _ => {}
                     }
@@ -2641,7 +2844,10 @@ fn handle_ipc(
                 .update_info
                 .as_ref()
                 .and_then(|u| u.download_url.clone());
-            if let Some(url) = dl_url {
+            if s.capture_session.is_some() {
+                // Updating restarts Waffle, which would cut the recording short.
+                s.last_error = Some("Stop the recording before updating.".into());
+            } else if let Some(url) = dl_url {
                 if !s.update_installing {
                     s.update_installing = true;
                     s.last_error = None;

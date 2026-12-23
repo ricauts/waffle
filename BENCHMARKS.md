@@ -123,7 +123,7 @@ The memory is used only while it writes.
 | Main window | 93–98 MB | 0.21 s (0.40 s the first time) | 0.2–0.7% of one core |
 | Recorder bar | 63–68 MB | 0.22 s | 0.3–1.8% of one core |
 
-The program is one 11.9 MB file. Memory is private working set, the figure Task Manager shows, added up over all of Waffle's processes. It covers 14 starts of the window and two of the bar, read 8 to 25 seconds after opening. Opening times are with the laptop plugged in. On battery the window took 0.23 to 0.33 s, and 0.8 s the first time. Recording one minute added about 11 MB, before the speech model.
+The program is one 12.1 MB file. Memory is private working set, the figure Task Manager shows, added up over all of Waffle's processes. It covers 14 starts of the window and two of the bar, read 8 to 25 seconds after opening. 0.7.1 uses the same memory: 97 to 100 MB in three starts, next to 96 to 97 MB for 0.7.0 on the same day. Opening times are with the laptop plugged in. On battery the window took 0.23 to 0.33 s, and 0.8 s the first time. Recording one minute added about 11 MB, before the speech model.
 
 ### Next to other apps
 
@@ -131,7 +131,7 @@ Measured on the same laptop, idle and before any meeting:
 
 | App | Version | Memory | Opens in | Size on disk |
 |---|---|---:|---:|---:|
-| **Waffle** | 0.7.0 | 93–98 MB | 0.21 s | 11.9 MB |
+| **Waffle** | 0.7.0 | 93–98 MB | 0.21 s | 12 MB |
 | Granola | 7.372 | 390–420 MB | 1.35–2.1 s | 478 MB |
 | Yogurt | 0.3.123 | 501–514 MB | about 1.15 s | 1,147 MB |
 
@@ -150,6 +150,8 @@ Prices, languages and other facts about Granola, Otter, Fathom and Fireflies are
 | Uploaded to Groq or OpenAI, if you use them | 4.7 MB |
 | Uploaded to Deepgram, if you use it | 4.5 MB |
 | Silence skipped | 54% |
-| Searching 500 memories | 3 ms |
+| Searching 500 memories | under 3 ms |
 
 The silence figure describes this simulated meeting. Yours will differ.
+
+Memory search changed in 0.7.1. On battery, one after the other, 500 memories took 2.7 ms with it and 4.7 ms with 0.7.0. With 5,000 memories a search takes about 12 ms, and an hour of talk still sends the AI only the few that matter: about 3,000 characters.

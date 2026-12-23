@@ -609,13 +609,7 @@ pub fn which_in_path(cmd: &str) -> Option<PathBuf> {
     ]
     .into_iter()
     .filter_map(|(var, sub)| Some(PathBuf::from(std::env::var_os(var)?).join(sub)));
-    for dir in std::env::split_paths(&path_var).chain(install_dirs) {
-        for cand in &candidates {
-            let full = dir.join(cand);
-            if full.is_file() {
-                return Some(full);
-            }
-        }
-    }
-    None
+    let dirs: Vec<PathBuf> = std::env::split_paths(&path_var).chain(install_dirs).collect();
+    // A real program before a .cmd script wherever it is: scripts start slower and mangle long arguments.
+    candidates.iter().flat_map(|cand| dirs.iter().map(move |dir| dir.join(cand))).find(|full| full.is_file())
 }

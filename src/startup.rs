@@ -8,14 +8,14 @@ use crate::paths::{app_data_dir, install_dir};
 use anyhow::{anyhow, Result};
 use std::path::PathBuf;
 
-/// Clean up any `.old` executable left behind after a seamless self-update.
-pub fn cleanup_old_update_binary() {
-    if let Ok(exe) = std::env::current_exe() {
-        let old = exe.with_extension("exe.old");
-        if old.exists() {
-            let _ = std::fs::remove_file(old);
-        }
-    }
+/// Delete the `.old` executable a self-update leaves behind.
+/// Returns true while it cannot be deleted, which means the replaced version is still closing.
+pub fn cleanup_old_update_binary() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let old = exe.with_extension("exe.old");
+    old.exists() && std::fs::remove_file(&old).is_err()
 }
 
 /// Acquire a Windows single-instance named mutex.
@@ -35,7 +35,8 @@ impl Drop for SingleInstanceGuard {
     }
 }
 
-pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
+/// `just_updated`: the version this one replaced is still closing, so wait for it instead of giving way.
+pub fn acquire_single_instance(just_updated: bool) -> Option<SingleInstanceGuard> {
     #[cfg(target_os = "windows")]
     unsafe {
         use std::ffi::OsStr;
@@ -47,19 +48,23 @@ pub fn acquire_single_instance() -> Option<SingleInstanceGuard> {
             .encode_wide()
             .chain(std::iter::once(0))
             .collect();
-        let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
-        if handle.is_null() {
-            return Some(SingleInstanceGuard { handle });
-        }
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            wake_existing_waffle_window();
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        loop {
+            let handle = CreateMutexW(std::ptr::null(), 0, name.as_ptr());
+            if handle.is_null() || GetLastError() != ERROR_ALREADY_EXISTS {
+                return Some(SingleInstanceGuard { handle });
+            }
             windows_sys::Win32::Foundation::CloseHandle(handle);
-            return None;
+            if !just_updated || std::time::Instant::now() > give_up {
+                wake_existing_waffle_window();
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
-        Some(SingleInstanceGuard { handle })
     }
     #[cfg(not(target_os = "windows"))]
     {
+        let _ = just_updated;
         Some(SingleInstanceGuard {})
     }
 }

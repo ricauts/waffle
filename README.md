@@ -125,7 +125,7 @@ If you prefer the cloud, add your own key for Groq, Deepgram, OpenAI or any comp
 
 ## AI for summaries
 
-- **A plan you already have**, through Claude Code, Codex, Google Antigravity or Gemini CLI if it is installed.
+- **A plan you already have**: Claude, ChatGPT or Google. Click it, and Waffle installs the provider's own app if it is missing and opens your browser to sign in. No terminal needed.
 - **An API key** for OpenRouter, Anthropic, OpenAI, Gemini or Groq.
 - **On your computer**, with a model Waffle downloads (Gemma 4 E2B or Qwen 3.5 2B), Ollama or LM Studio.
 
