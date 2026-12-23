@@ -39,6 +39,33 @@ pub fn save_meeting(meeting: &Meeting) -> Result<PathBuf> {
     Ok(dir)
 }
 
+fn read_meeting(folder: &Path) -> Option<Meeting> {
+    let mut m: Meeting = serde_json::from_str(&fs::read_to_string(folder.join("transcript.json")).ok()?).ok()?;
+    // No end time means the app died mid-recording: the WAV knows how long it ran.
+    if m.ended_at.is_none() && m.audio_file.is_some() {
+        let wav = folder.join("audio").join("mixed.wav");
+        m.duration_ms = m.duration_ms.max(crate::audio::codec::wav_duration_ms(&wav));
+    }
+    Some(m)
+}
+
+/// Every meeting, newest first, without repairing or writing anything: safe while the app is recording.
+pub fn read_meetings() -> Vec<Meeting> {
+    let folders = fs::read_dir(meetings_root()).into_iter().flatten().flatten().map(|e| e.path());
+    let mut meetings: Vec<Meeting> = folders
+        .filter(|f| f.is_dir())
+        .filter_map(|f| {
+            // The app may be halfway through saving this one.
+            read_meeting(&f).or_else(|| {
+                f.join("transcript.json").exists().then(|| std::thread::sleep(std::time::Duration::from_millis(50)))?;
+                read_meeting(&f)
+            })
+        })
+        .collect();
+    meetings.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    meetings
+}
+
 pub fn load_all_meetings() -> Vec<Meeting> {
     let root = meetings_root();
     if !root.exists() {
@@ -50,17 +77,9 @@ pub fn load_all_meetings() -> Vec<Meeting> {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
-                let json_path = path.join("transcript.json");
-                if let Ok(content) = fs::read_to_string(&json_path) {
-                    if let Ok(mut m) = serde_json::from_str::<Meeting>(&content) {
-                        // No end time means the app died mid-recording: the WAV knows how long it ran.
-                        if m.ended_at.is_none() && m.audio_file.is_some() {
-                            let wav = path.join("audio").join("mixed.wav");
-                            m.duration_ms = m.duration_ms.max(crate::audio::codec::wav_duration_ms(&wav));
-                        }
-                        meetings.push(m);
-                        continue;
-                    }
+                if let Some(m) = read_meeting(&path) {
+                    meetings.push(m);
+                    continue;
                 }
                 // Recover orphan recordings that have `audio/mixed.wav` without `transcript.json`
                 let wav_path = path.join("audio").join("mixed.wav");

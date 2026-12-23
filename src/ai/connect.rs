@@ -76,7 +76,7 @@ pub fn plan(kind: AiProviderKind) -> Option<&'static Plan> {
     PLANS.iter().find(|p| p.kind == kind)
 }
 
-fn quiet(cmd: &mut Command) -> &mut Command {
+pub(super) fn quiet(cmd: &mut Command) -> &mut Command {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -105,7 +105,7 @@ impl Plan {
 }
 
 /// Waits for a program and says whether it ended well. Closes it when cancelled or out of time.
-fn finish(mut child: Child, limit: Duration, cancel: &AtomicBool) -> Result<bool> {
+pub(super) fn finish(mut child: Child, limit: Duration, cancel: &AtomicBool) -> Result<bool> {
     let started = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {

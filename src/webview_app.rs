@@ -3,6 +3,7 @@
 //! Zero Electron, zero Node.js — embeds the modern minimalist Glass UI right inside `waffle.exe`
 //! using Windows' built-in Edge WebView2 for razor-sharp DirectWrite typography & real frosted glass.
 
+use crate::ai::apps::{find_apps, set_connected, FoundApp};
 use crate::ai::connect::{connect, explain, plan, PlanState, Stage};
 use crate::ai::catalog::{list_models, model_name, presets, ModelOption};
 use crate::ai::{
@@ -93,6 +94,10 @@ enum UserEvent {
     Probed(AudioDeviceList, Vec<ConnectedProviderStatus>, bool),
     /// A plan being connected got to another stage, and how it ended. Tagged with its cancel flag.
     ConnectStage(Arc<AtomicBool>, Stage),
+    /// The AI apps on this computer that can read the meetings.
+    AppsFound(Vec<FoundApp>),
+    /// Id of an AI app that was connected or disconnected, whether that worked, and how all of them are now.
+    AppChanged(String, bool, Vec<FoundApp>),
     Connected(Arc<AtomicBool>, Result<(), String>),
     /// Setup check that finished: which one, its sequence number, and the error if it failed.
     Checked(&'static str, u64, Result<Option<String>, String>),
@@ -233,6 +238,10 @@ struct CoreState {
     connecting: Option<Connecting>,
     /// Why the last attempt to connect a plan failed.
     connect_error: Option<(AiProviderKind, String)>,
+    ai_apps: Vec<FoundApp>,
+    /// Ids of the AI app being connected or disconnected, and of the last one where that failed.
+    ai_app_busy: Option<String>,
+    ai_app_failed: Option<String>,
     /// The plan whose last answer was that it needs a new sign-in. Its app may still say it has one.
     signed_out: Option<AiProviderKind>,
     ai_models: AiModels,
@@ -331,6 +340,9 @@ impl CoreState {
             connected_providers: Vec::new(),
             connecting: None,
             connect_error: None,
+            ai_apps: Vec::new(),
+            ai_app_busy: None,
+            ai_app_failed: None,
             signed_out: None,
             ai_models: AiModels::default(),
             hub_models: Vec::new(),
@@ -761,6 +773,10 @@ impl CoreState {
             "ai_providers": ai_providers,
             "connecting": self.connecting.as_ref().map(|c| json!({ "kind": c.kind, "stage": c.stage })),
             "connect_error": self.connect_error.as_ref().map(|(kind, message)| json!({ "kind": kind, "message": message })),
+            "ai_apps": self.ai_apps,
+            "ai_app_busy": self.ai_app_busy,
+            "ai_app_failed": self.ai_app_failed,
+            "app_exe": std::env::current_exe().unwrap_or_default(),
             "summary_templates": templates,
             "ai_models": self.ai_models,
             "ai_model_name": self.ai_model_name(),
@@ -1309,6 +1325,27 @@ pub fn run_desktop_app(launch_mini: bool) -> anyhow::Result<()> {
                     }
                     push_state(&webview, &state);
                 }
+                UserEvent::AppsFound(apps) => {
+                    let mut s = state.lock().unwrap();
+                    s.ai_apps = apps;
+                    s.ai_app_failed = None;
+                    drop(s);
+                    push_state(&webview, &state);
+                }
+                UserEvent::AppChanged(id, worked, apps) => {
+                    {
+                        let mut s = state.lock().unwrap();
+                        // Connecting an app is asking for this, so it needs no second switch.
+                        if worked && !s.config.share_with_ai_apps && apps.iter().any(|app| app.id == id && app.connected) {
+                            s.config.share_with_ai_apps = true;
+                            let _ = save_config(&s.config);
+                        }
+                        s.ai_apps = apps;
+                        s.ai_app_busy = None;
+                        s.ai_app_failed = (!worked).then_some(id);
+                    }
+                    push_state(&webview, &state);
+                }
                 UserEvent::Connected(attempt, res) => {
                     {
                         let mut s = state.lock().unwrap();
@@ -1476,6 +1513,7 @@ fn spawn_probe(state: &Arc<Mutex<CoreState>>, proxy: &EventLoopProxy<UserEvent>,
     let config = state.lock().unwrap().config.clone();
     let proxy = proxy.clone();
     std::thread::spawn(move || {
+        let _ = proxy.send_event(UserEvent::AppsFound(find_apps()));
         let found = UserEvent::Probed(list_audio_devices(), probe_connected_providers(&config, ask_plans), ask_plans);
         let _ = proxy.send_event(found);
     });
@@ -2474,6 +2512,24 @@ fn handle_ipc(
                 let _ = p.send_event(UserEvent::Connected(cancel.clone(), res));
             });
             drop(s);
+            push_state(webview, state);
+        }
+        // Connects or disconnects an AI app that wants to read the meetings.
+        "set_ai_app" => {
+            let id = req.payload.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let on = req.payload.get("on").and_then(|v| v.as_bool()).unwrap_or(false);
+            let mut s = state.lock().unwrap();
+            if s.ai_app_busy.is_some() {
+                return;
+            }
+            s.ai_app_busy = Some(id.clone());
+            s.ai_app_failed = None;
+            drop(s);
+            let proxy = proxy.clone();
+            std::thread::spawn(move || {
+                let worked = set_connected(&id, on).is_ok();
+                let _ = proxy.send_event(UserEvent::AppChanged(id, worked, find_apps()));
+            });
             push_state(webview, state);
         }
         "cancel_connect" => {

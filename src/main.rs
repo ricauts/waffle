@@ -16,6 +16,7 @@ mod glass;
 mod ics;
 mod language;
 mod markdown;
+mod mcp;
 mod memory;
 mod models;
 mod paths;
@@ -55,6 +56,16 @@ fn main() -> anyhow::Result<()> {
         return speakers::run_worker(&args[2..]);
     }
 
+    // Started by an AI app in whatever folder it is in, so this comes before anything that looks around.
+    if args.get(1).is_some_and(|a| a == ai::apps::ARG) {
+        return mcp::run();
+    }
+    if args.get(1).is_some_and(|a| a == "--search") {
+        attach_parent_console_if_windows();
+        println!("{}", mcp::search(&args[2..].join(" ")));
+        return Ok(());
+    }
+
     // Clean up any `.exe.old` left by the auto-updater & migrate legacy CWD folders to %LOCALAPPDATA%\Waffle
     let just_updated = startup::cleanup_old_update_binary();
     paths::migrate_legacy_cwd_data();
@@ -86,6 +97,8 @@ fn main() -> anyhow::Result<()> {
         println!("  --devices       List Windows WASAPI microphone & speaker loopback devices");
         println!("  --providers     Inspect connected AI plan subscriptions & local runtimes");
         println!("  --benchmark     Time the audio pipeline on a simulated 5-minute meeting");
+        println!("  --search WORDS  Find what was said about something in your meetings");
+        println!("  --mcp           Answer an AI app (Settings > AI sets this up)");
         println!("  --version       Print version");
         return Ok(());
     }

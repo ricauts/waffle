@@ -196,8 +196,28 @@ Use memory in answers | Usar la memoria en las respuestas | Usar a memória nas 
 Adds related facts from earlier meetings | Agrega datos relacionados de reuniones anteriores | Acrescenta fatos relacionados de reuniões anteriores | Ajoute des faits liés issus de réunions passées
 Remember decisions and tasks | Recordar decisiones y tareas | Lembrar decisões e tarefas | Retenir les décisions et les tâches
 Saved to Memory when you write a summary | Se guardan en Memoria al escribir un resumen | Salvas na Memória ao escrever um resumo | Enregistrées dans Mémoire à chaque résumé
-Share the meetings folder | Compartir la carpeta de reuniones | Compartilhar a pasta de reuniões | Partager le dossier des réunions
-Lets the Claude and Antigravity apps read your other meetings | Permite que las apps de Claude y Antigravity lean tus otras reuniones | Permite que os apps Claude e Antigravity leiam suas outras reuniões | Autorise les apps Claude et Antigravity à lire vos autres réunions
+Your meetings in other AI apps | Tus reuniones en otras apps de IA | Suas reuniões em outros apps de IA | Vos réunions dans d’autres apps d’IA
+Let AI apps read your meetings | Permitir que las apps de IA lean tus reuniones | Permitir que apps de IA leiam suas reuniões | Laisser les apps d’IA lire vos réunions
+They can search and read, but not change anything. What they read is sent to the company behind the app | Pueden buscar y leer, pero no cambiar nada. Lo que leen se envía a la empresa que hace la app | Podem buscar e ler, mas não mudar nada. O que leem é enviado à empresa que faz o app | Elles peuvent chercher et lire, mais ne peuvent rien modifier. Ce qu’elles lisent est envoyé à l’entreprise qui fait l’app
+Connect | Conectar | Conectar | Connecter
+Connected | Conectada | Conectado | Connectée
+Disconnect | Desconectar | Desconectar | Déconnecter
+One moment… | Un momento… | Um momento… | Un instant…
+Quit Claude from the icon next to the clock and open it again | Cierra Claude desde el icono junto al reloj y vuelve a abrirlo | Feche o Claude pelo ícone ao lado do relógio e abra de novo | Quittez Claude depuis l’icône près de l’horloge, puis rouvrez-le
+Quit ChatGPT and open it again. In Codex, a new chat is enough | Cierra ChatGPT y vuelve a abrirlo. En Codex basta con un chat nuevo | Feche o ChatGPT e abra de novo. No Codex basta uma nova conversa | Quittez ChatGPT, puis rouvrez-le. Dans Codex, une nouvelle conversation suffit
+Open a new chat in it | Abre un chat nuevo en ella | Abra uma nova conversa nele | Ouvrez-y une nouvelle conversation
+That did not work. Try “Another app” in Settings → AI. | No funcionó. Prueba «Otra app» en Ajustes → IA. | Não funcionou. Tente “Outro app” em Configurações → IA. | Cela n’a pas marché. Essayez « Une autre app » dans Réglages → IA.
+Ask your AI apps about your meetings | Pregúntales a tus apps de IA por tus reuniones | Pergunte aos seus apps de IA sobre suas reuniões | Interrogez vos apps d’IA sur vos réunions
+Connect the ones you want. They can search and read your meetings, but not change anything. What they read is sent to the company behind the app. | Conecta las que quieras. Pueden buscar y leer tus reuniones, pero no cambiar nada. Lo que leen se envía a la empresa que hace la app. | Conecte os que quiser. Eles podem buscar e ler suas reuniões, mas não mudar nada. O que leem é enviado à empresa que faz o app. | Connectez celles que vous voulez. Elles peuvent chercher et lire vos réunions, mais ne peuvent rien modifier. Ce qu’elles lisent est envoyé à l’entreprise qui fait l’app.
+You can change this later in Settings → AI. It also has the steps for other apps. | Puedes cambiarlo después en Ajustes → IA. Ahí también están los pasos para otras apps. | Você pode mudar isso depois em Configurações → IA. Lá também estão os passos para outros apps. | Vous pourrez changer cela dans Réglages → IA, où se trouvent aussi les étapes pour d’autres apps.
+Try asking: | Prueba a preguntar: | Experimente perguntar: | Essayez de demander :
+What did we decide in my last meeting? | ¿Qué decidimos en mi última reunión? | O que decidimos na minha última reunião? | Qu’avons-nous décidé lors de ma dernière réunion ?
+The app may ask for your permission the first time. | Es posible que la app te pida permiso la primera vez. | O app pode pedir sua permissão na primeira vez. | L’app peut demander votre autorisation la première fois.
+Another app | Otra app | Outro app | Une autre app
+Cursor, LM Studio and most AI apps can add an “MCP server”. Paste this into the app’s MCP settings: | Cursor, LM Studio y la mayoría de las apps de IA pueden añadir un «servidor MCP». Pega esto en los ajustes de MCP de la app: | Cursor, LM Studio e a maioria dos apps de IA podem adicionar um “servidor MCP”. Cole isto nas configurações de MCP do app: | Cursor, LM Studio et la plupart des apps d’IA peuvent ajouter un « serveur MCP ». Collez ceci dans les réglages MCP de l’app :
+Websites such as chatgpt.com cannot reach your computer, so this works only with apps installed on it. | Los sitios web como chatgpt.com no pueden acceder a tu computador, así que esto solo funciona con apps instaladas en él. | Sites como chatgpt.com não têm acesso ao seu computador, então isto só funciona com apps instalados nele. | Les sites web comme chatgpt.com ne peuvent pas accéder à votre ordinateur : cela ne marche qu’avec les apps qui y sont installées.
+Use earlier meetings in summaries | Usar reuniones anteriores en los resúmenes | Usar reuniões anteriores nos resumos | Utiliser les réunions passées dans les résumés
+Claude and Antigravity can open them while they write one for Waffle | Claude y Antigravity pueden abrirlas mientras escriben uno para Waffle | Claude e Antigravity podem abri-las enquanto escrevem um para o Waffle | Claude et Antigravity peuvent les ouvrir pendant qu’ils en rédigent un pour Waffle
 Waffle App | Aplicación Waffle | Aplicativo Waffle | Application Waffle
 Portable | Portátil | Portátil | Portable
 Update available | Hay una actualización | Atualização disponível | Mise à jour disponible

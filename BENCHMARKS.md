@@ -123,7 +123,23 @@ The memory is used only while it writes.
 | Main window | 93–98 MB | 0.21 s (0.40 s the first time) | 0.2–0.7% of one core |
 | Recorder bar | 63–68 MB | 0.22 s | 0.3–1.8% of one core |
 
-The program is one 12.1 MB file. Memory is private working set, the figure Task Manager shows, added up over all of Waffle's processes. It covers 14 starts of the window and two of the bar, read 8 to 25 seconds after opening. 0.7.1 uses the same memory: 97 to 100 MB in three starts, next to 96 to 97 MB for 0.7.0 on the same day. Opening times are with the laptop plugged in. On battery the window took 0.23 to 0.33 s, and 0.8 s the first time. Recording one minute added about 11 MB, before the speech model.
+The program is one 12.3 MB file. Memory is private working set, the figure Task Manager shows, added up over all of Waffle's processes. It covers 14 starts of the window and two of the bar, read 8 to 25 seconds after opening. 0.7.1 uses the same memory: 97 to 100 MB in three starts, next to 96 to 97 MB for 0.7.0 on the same day. 0.8.0 used 85 to 87 MB in four starts, next to 84 to 86 MB for 0.7.2 on the same day. Opening times are with the laptop plugged in. On battery the window took 0.23 to 0.33 s, and 0.8 s the first time. Recording one minute added about 11 MB, before the speech model.
+
+### Answering other AI apps (optional, off by default)
+
+An AI app starts its own small copy of Waffle and closes it when it is done. Measured with 500 invented one-hour meetings (67 MB of files):
+
+| | |
+|---|---:|
+| Start and first reply | 0.3–0.4 s |
+| Memory while waiting, before the first question | 1.1 MB |
+| Memory while waiting, after questions | 4–39 MB |
+| Memory for a moment while answering | up to 126 MB |
+| List meetings | 0.2–0.6 s |
+| Search every meeting | 0.7 s |
+| Read one meeting, or the memory | 0.2–0.3 s |
+
+Claude Code, Codex and Antigravity each found a decision and a next step in invented meetings this way.
 
 ### Next to other apps
 

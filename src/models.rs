@@ -334,6 +334,12 @@ pub struct AppConfig {
     pub ai_language: String,
     #[serde(default = "default_true")]
     pub share_meetings_dir_with_plan_cli: bool,
+    /// Answer AI apps that ask for the meetings (see `mcp`).
+    #[serde(default)]
+    pub share_with_ai_apps: bool,
+    /// The person has seen the offer to connect their AI apps.
+    #[serde(default)]
+    pub ai_apps_offered: bool,
     #[serde(default)]
     pub default_summary_template: SummaryTemplate,
     #[serde(default)]
@@ -419,6 +425,8 @@ impl Default for AppConfig {
             auto_name_meetings: false, // switched on when the user picks an AI in setup
             ai_language: default_ai_language(),
             share_meetings_dir_with_plan_cli: true,
+            share_with_ai_apps: false,
+            ai_apps_offered: false,
             default_summary_template: SummaryTemplate::CleanNotesEnhance,
             dark_mode: true,
             theme_palette: default_theme_palette(),

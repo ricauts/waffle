@@ -15,7 +15,19 @@ pub fn cleanup_old_update_binary() -> bool {
         return false;
     };
     let old = exe.with_extension("exe.old");
-    old.exists() && std::fs::remove_file(&old).is_err()
+    // AI apps keep the version they started for as long as they are open (see `mcp`). Under another name
+    // it neither looks like a version that is about to close nor is in the way of the next update.
+    let kept = format!("{}.old-", exe.file_name().unwrap_or_default().to_string_lossy());
+    if let Some(folder) = exe.parent().and_then(|dir| std::fs::read_dir(dir).ok()) {
+        for file in folder.flatten().filter(|f| f.file_name().to_string_lossy().starts_with(&kept)) {
+            let _ = std::fs::remove_file(file.path());
+        }
+    }
+    let closing = old.exists() && std::fs::remove_file(&old).is_err();
+    if closing {
+        let _ = std::fs::rename(&old, exe.with_extension(format!("exe.old-{}", std::process::id())));
+    }
+    closing
 }
 
 /// Acquire a Windows single-instance named mutex.

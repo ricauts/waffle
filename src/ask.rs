@@ -154,6 +154,47 @@ fn scores(question: &str, meetings: &[&Meeting], passages: &[Passage]) -> Vec<f6
     read.iter().map(score).collect()
 }
 
+/// Writes the picked passages of one meeting in the order they were said.
+fn quote(out: &mut String, all: &[Passage], mut picked: Vec<usize>) {
+    picked.sort_unstable();
+    let mut last = None;
+    for i in picked {
+        if last.is_some_and(|l| l + 1 != i) {
+            out.push_str("[…]\n");
+        }
+        out.push_str(&all[i].text);
+        last = Some(i);
+    }
+}
+
+/// The parts of the meetings that match some words, best meeting first, up to `limit` characters.
+pub fn excerpts(query: &str, meetings: &[&Meeting], limit: usize) -> String {
+    let all: Vec<Passage> = meetings.iter().enumerate().flat_map(|(i, m)| passages(i, m)).collect();
+    let score = scores(query, meetings, &all);
+    let mut ranked: Vec<usize> = (0..all.len()).filter(|&i| score[i] > 0.0).collect();
+    ranked.sort_by(|&a, &b| score[b].total_cmp(&score[a]));
+    let mut left = limit;
+    let mut found: Vec<(usize, Vec<usize>)> = Vec::new();
+    for i in ranked {
+        if all[i].text.len() > left {
+            break;
+        }
+        left -= all[i].text.len();
+        match found.iter_mut().find(|f| f.0 == all[i].meeting) {
+            Some(f) => f.1.push(i),
+            None => found.push((all[i].meeting, vec![i])),
+        }
+    }
+    let mut out = String::new();
+    for (at, picked) in found {
+        let m = meetings[at];
+        out.push_str(&format!("### {} ({}, id {})\n", m.title, m.created_at.format("%a %Y-%m-%d %H:%M"), m.id));
+        quote(&mut out, &all, picked);
+        out.push('\n');
+    }
+    out
+}
+
 /// The prompt for a question, and the ids of the meetings it quotes that match it.
 /// `meetings` go newest first; `attached` limits the search to those ids.
 #[allow(clippy::too_many_arguments)]
@@ -221,18 +262,10 @@ pub fn build_prompt(
         }
     }
     user.push_str("## Meeting text\n");
-    for (at, mut picked) in quoted {
+    for (at, picked) in quoted {
         let m = chosen[at];
         user.push_str(&format!("\n### {} ({})\n", m.title, m.created_at.format("%a %Y-%m-%d %H:%M")));
-        picked.sort_unstable();
-        let mut last = None;
-        for i in picked {
-            if last.is_some_and(|l| l + 1 != i) {
-                user.push_str("[…]\n");
-            }
-            user.push_str(&all[i].text);
-            last = Some(i);
-        }
+        quote(&mut user, &all, picked);
     }
     let answered: Vec<&Exchange> = history.iter().filter(|e| !e.answer.is_empty()).collect();
     if !answered.is_empty() {

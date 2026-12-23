@@ -12,6 +12,7 @@
 //!    - Downloaded `llama.cpp` plugin (`plugins/llama-cpp/llama-server.exe` + GGUF model)
 //!    - Ollama (`127.0.0.1:11434`) & LM Studio (`127.0.0.1:1234`)
 
+pub mod apps;
 pub mod catalog;
 pub mod connect;
 

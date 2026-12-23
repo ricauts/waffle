@@ -440,6 +440,12 @@ button.source:hover, .source > button:hover { background: var(--bg-hover); color
 .choice-card.pick { flex-direction: column; align-items: stretch; gap: 4px; padding: 16px; }
 .pick-head { display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 700; }
 .pick-facts { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.app-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.app-list small { display: block; }
+.app-try { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 4px 12px; }
+.app-other { display: flex; flex-direction: column; gap: 8px; }
+.app-other p { margin: 0; color: var(--text-2); }
+.app-other pre { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: var(--bg-subtle); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .disclosure { align-self: flex-start; display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 600; }
 .disclosure:hover { color: var(--text); }
 .advanced { display: flex; flex-direction: column; gap: 14px; }

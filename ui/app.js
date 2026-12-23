@@ -42,6 +42,7 @@
     obStt: 'offline', // offline | cloud
     obModel: '',      // plugin id of the chosen speech model, or '' and 'accurate' for the recommended ones
     obAdvanced: false,
+    otherApp: false,  // the setup text for other AI apps is open
     allLanguages: false, // every spoken language listed, not only the common ones
     openModel: '',    // speech model whose details are shown
     hubOpen: false,
@@ -796,6 +797,54 @@
       </div>`;
   };
 
+  // ================= OTHER AI APPS THAT READ THE MEETINGS =================
+  // An app is only shown as connected while the meetings are shared. Connecting one shares them.
+  const appRows = () => {
+    const linked = (app) => app.connected && S.config.share_with_ai_apps;
+    const row = (app) => {
+      const busy = S.ai_app_busy === app.id;
+      const on = linked(app);
+      const about = S.ai_app_failed === app.id ? '<small class="warn">That did not work. Try “Another app” in Settings → AI.</small>'
+        : !on ? '' : `<small>${{
+          'claude-desktop': 'Quit Claude from the icon next to the clock and open it again',
+          codex: 'Quit ChatGPT and open it again. In Codex, a new chat is enough',
+        }[app.id] || 'Open a new chat in it'}</small>`;
+      return `<div class="provider-card ${on ? 'active' : ''}">
+        <span><span translate="no">${esc(app.name)}</span> ${on ? '<span class="pill pill-matcha">Connected</span>' : ''}${about}</span>
+        <button class="btn btn-sm ${on ? 'btn-quiet' : 'btn-primary'}" ${S.ai_app_busy ? 'disabled' : ''} onclick="W.setAiApp('${app.id}',${!on})">${busy ? 'One moment…' : on ? 'Disconnect' : 'Connect'}</button>
+      </div>`;
+    };
+    return S.ai_apps.map(row).join('') + (S.ai_apps.some(linked) ? `<div class="app-try"><span>Try asking: <q>${t('What did we decide in my last meeting?')}</q><small>The app may ask for your permission the first time.</small></span><button class="btn btn-sm" onclick="W.copyText(this.parentElement.querySelector('q').textContent)">Copy</button></div>` : '');
+  };
+
+  const appsCard = () => {
+    const on = S.config.share_with_ai_apps;
+    const setup = JSON.stringify({ mcpServers: { waffle: { command: S.app_exe, args: ['--mcp'] } } }, null, 2);
+    return `<div class="card">
+      <h3>Your meetings in other AI apps</h3>
+      ${toggleRow('Let AI apps read your meetings', 'They can search and read, but not change anything. What they read is sent to the company behind the app', on, `W.patchCfg({share_with_ai_apps:${!on}})`)}
+      <div class="app-list">
+        ${appRows()}
+        <button class="disclosure" aria-expanded="${ui.otherApp}" onclick="W.toggleOtherApp()">${ui.otherApp ? IC.down : IC.right}<span>Another app</span></button>
+        ${ui.otherApp ? `<div class="app-other">
+          <p>Cursor, LM Studio and most AI apps can add an “MCP server”. Paste this into the app’s MCP settings:</p>
+          <pre class="selectable" translate="no">${esc(setup)}</pre>
+          <div class="row-gap"><button class="btn btn-sm" onclick="W.copyText(this.closest('.app-other').querySelector('pre').textContent)">Copy</button></div>
+          <small>Websites such as chatgpt.com cannot reach your computer, so this works only with apps installed on it.</small>
+        </div>` : ''}
+      </div>
+    </div>`;
+  };
+
+  // The same offer during setup and, once, to people who already use Waffle.
+  const appsOffer = () => `
+      <div>
+        <h2>Ask your AI apps about your meetings</h2>
+        <p>Connect the ones you want. They can search and read your meetings, but not change anything. What they read is sent to the company behind the app.</p>
+      </div>
+      <div class="app-list">${appRows()}</div>
+      <small>You can change this later in Settings → AI. It also has the steps for other apps.</small>`;
+
   // ================= UNIFIED, MINIMAL-FRICTION SETTINGS VIEW =================
   // ================= AI SETUP (first run, Settings and failed answers) =================
   const AI_PLANS = {
@@ -1055,8 +1104,9 @@
           <div class="toggle-row"><span>Language of names and summaries<small>Applies the next time one is written</small></span>${aiLanguageSelect()}</div>
           ${toggleRow('Use memory in answers', 'Adds related facts from earlier meetings', c.use_memory_in_ai, `W.patchCfg({use_memory_in_ai:${!c.use_memory_in_ai}})`)}
           ${toggleRow('Remember decisions and tasks', 'Saved to Memory when you write a summary', c.auto_extract_memory_on_summary, `W.patchCfg({auto_extract_memory_on_summary:${!c.auto_extract_memory_on_summary}})`)}
-          ${toggleRow('Share the meetings folder', 'Lets the Claude and Antigravity apps read your other meetings', c.share_meetings_dir_with_plan_cli, `W.patchCfg({share_meetings_dir_with_plan_cli:${!c.share_meetings_dir_with_plan_cli}})`)}
-        </div>`;
+          ${toggleRow('Use earlier meetings in summaries', 'Claude and Antigravity can open them while they write one for Waffle', c.share_meetings_dir_with_plan_cli, `W.patchCfg({share_meetings_dir_with_plan_cli:${!c.share_meetings_dir_with_plan_cli}})`)}
+        </div>
+        ${appsCard()}`;
     } else {
       const upd = S.update_info;
       tabHtml = `
@@ -1283,8 +1333,9 @@
   };
 
   // ================= FIRST-RUN SETUP =================
-  const OB_STEPS = ['language', 'spoken', 'speech', 'ai', 'finish'];
+  const OB_STEPS = ['language', 'spoken', 'speech', 'ai', 'apps', 'finish'];
   const inSetup = () => ui.guide || !S.config.onboarding_completed;
+  const offeringApps = () => !inSetup() && !S.config.ai_apps_offered && !S.is_recording && S.ai_apps.length > 0;
 
   const OB_STT_KEYS = { Groq: 'groq_api_key', Deepgram: 'deepgram_api_key', OpenAI: 'openai_api_key' };
   const plugin = (id) => (S.plugins || []).find((p) => p.id === id);
@@ -1574,7 +1625,7 @@
           <div class="onboard-steps" role="img" aria-label="Step ${step + 1} of ${OB_STEPS.length}">${OB_STEPS.map((_, i) => `<div class="onboard-bar ${step >= i ? 'done' : ''}"></div>`).join('')}</div>
           <div class="onboard-body">
             ${S.last_error ? `<div class="error-banner" role="alert"><span>${esc(S.last_error)}</span><button class="btn btn-sm" onclick="W.dismissError()">Dismiss</button></div>` : ''}
-            ${{ language: obLanguage, spoken: obSpoken, speech: obSpeech, ai: obAi, finish: obFinish }[ob]()}
+            ${{ language: obLanguage, spoken: obSpoken, speech: obSpeech, ai: obAi, apps: appsOffer, finish: obFinish }[ob]()}
           </div>
           <div class="onboard-foot">
             ${step ? '<button class="btn" onclick="W.obPrev()">Back</button>' : `<button class="btn btn-quiet" onclick="W.finishOnboarding()">${ui.guide ? 'Close' : 'Skip setup'}</button>`}
@@ -1583,6 +1634,17 @@
         </div>
       </div>`;
   };
+
+  const renderAppsOffer = () => `
+      <div class="onboard-backdrop">
+        <div class="onboard-modal" role="dialog" aria-modal="true" aria-label="Ask your AI apps about your meetings">
+          <div class="onboard-body">${appsOffer()}</div>
+          <div class="onboard-foot">
+            <span></span>
+            <button class="btn ${S.config.share_with_ai_apps ? 'btn-primary' : ''}" onclick="W.patchCfg({ai_apps_offered:true})">${S.config.share_with_ai_apps ? 'Done' : 'Not now'}</button>
+          </div>
+        </div>
+      </div>`;
 
   // ================= MAIN SHELL RENDER =================
   const renderDashboard = () => {
@@ -1617,7 +1679,7 @@
           </div>
         </div>
 
-        <div class="dash-body" ${inSetup() ? 'inert' : ''}>
+        <div class="dash-body" ${inSetup() || offeringApps() ? 'inert' : ''}>
           <aside class="sidebar">
             ${!S.is_recording
               ? `<button class="btn btn-primary btn-main" onclick="W.recordNow()"><span class="rec-dot"></span>Record</button>`
@@ -1672,7 +1734,7 @@
             </div>
           </main>
         </div>
-        ${inSetup() ? renderOnboarding() : ''}
+        ${inSetup() ? renderOnboarding() : offeringApps() ? renderAppsOffer() : ''}
       </div>`;
   };
 
@@ -1757,6 +1819,8 @@
     openFolder: () => send('open_meeting_folder'),
     exportMd: () => send('export_markdown'),
     copyText: (text) => send('copy_text', { text }),
+    setAiApp: (id, on) => send('set_ai_app', { id, on }),
+    toggleOtherApp: () => { ui.otherApp = !ui.otherApp; render(); },
     newMeeting: () => { ui.view = 'meetings'; ui.tab = 'document'; send('new_meeting'); },
     openMeeting: (id) => { ui.view = 'meetings'; ui.editSummary = false; send('select_meeting', { id }); },
     delMeeting: (id) => {
@@ -1812,11 +1876,11 @@
         else if (S.config.provider !== ui.obCloud) W.saveObSttKey(S.config[OB_STT_KEYS[ui.obCloud]]);
         send('rescan_providers');
       }
-      ui.obStep += 1;
+      ui.obStep += OB_STEPS[ui.obStep + 1] === 'apps' && !S.ai_apps.length ? 2 : 1;
       render();
     },
     downloadObModel: () => send('setup_speech', { model_id: obModelId() }),
-    obPrev: () => { ui.obStep = Math.max(0, ui.obStep - 1); render(); },
+    obPrev: () => { ui.obStep -= OB_STEPS[ui.obStep - 1] === 'apps' && !S.ai_apps.length ? 2 : 1; render(); },
     obGo: (step) => { ui.obStep = OB_STEPS.indexOf(step); ui.aiOpen = null; render(); },
     setObStt: (choice) => { ui.obStt = choice; render(); },
     setObModel: (id) => { ui.obModel = id; ui.obStt = 'offline'; render(); },
@@ -1887,7 +1951,7 @@
     fixSignIn: () => { ui.aiOpen = null; W.openSettingsTab('ai'); W.connectAi(S.config.ai_provider); },
     setAiModel: (ai_model) => { patchConfig({ ai_model }); W.checkAi(); },
     checkAi: () => send('check_ai'),
-    finishOnboarding: () => { ui.guide = false; patchConfig({ onboarding_completed: true, ui_language: uiLang() }); render(); },
+    finishOnboarding: () => { ui.guide = false; patchConfig({ onboarding_completed: true, ai_apps_offered: S.config.ai_apps_offered || S.ai_apps.length > 0, ui_language: uiLang() }); render(); },
     setSearch: (v) => { ui.search = v; render(); },
     toggleShowKeys: () => { ui.showKeys = !ui.showKeys; render(); },
     toggleRawTs: () => { ui.rawTimestamps = !ui.rawTimestamps; render(); },

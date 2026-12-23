@@ -61,7 +61,7 @@ pub struct MemoryEntry {
 }
 
 impl MemoryEntry {
-    fn date(&self) -> DateTime<Local> {
+    pub fn date(&self) -> DateTime<Local> {
         self.updated_at.unwrap_or(self.created_at)
     }
 

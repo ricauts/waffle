@@ -131,9 +131,23 @@ If you prefer the cloud, add your own key for Groq, Deepgram, OpenAI or any comp
 
 Waffle asks each service for its models, so the list shows the newest ones with their version. Names marked **newest** move to the next version by themselves when it comes out.
 
+## Your meetings in Claude, ChatGPT and other AI apps
+
+Ask the AI app you already use, "What did we decide in my last meeting?", and it looks in Waffle for the answer.
+
+Waffle offers this during setup, or once after you update. It lists Claude, Claude Code, ChatGPT / Codex and Google Antigravity if they are on your PC. Click **Connect** next to one, and Waffle tells you if that app must be opened again. You can do the same later in **Settings → AI**.
+
+For Cursor, LM Studio and most other AI apps, open **Another app** there and copy the text into the app's MCP settings.
+
+The app can search and read your meetings and Waffle's memory. It cannot change anything, and Waffle does not have to be open. It works with apps on your computer, not with websites such as chatgpt.com.
+
+It is off until you connect an app. What an app reads is sent to the company behind that app, so connect only the ones you trust with your meetings. Turning the switch off stops all of them at once.
+
+You can also search from a terminal, with or without this setting: `waffle.exe --search budget`.
+
 ## Your data
 
-Recordings, transcripts, settings and models stay in `%LOCALAPPDATA%\Waffle`. With a speech model on your computer, audio never leaves it. Text goes to an AI only if you connect one that runs online, and audio is uploaded only if you choose a cloud speech service. Waffle has no server of its own and collects no usage data. It goes online to check for updates, to download the models you pick, to read the public list of models from OpenRouter, and to read your calendar if you add its link.
+Recordings, transcripts, settings and models stay in `%LOCALAPPDATA%\Waffle`. With a speech model on your computer, audio never leaves it. Text goes to an AI only if you connect one that runs online or let an AI app read your meetings, and audio is uploaded only if you choose a cloud speech service. Waffle has no server of its own and collects no usage data. It goes online to check for updates, to download the models you pick, to read the public list of models from OpenRouter, and to read your calendar if you add its link.
 
 Audio recordings are deleted after 7 days, and transcripts are kept. You can change the 7 days in Settings.
 
@@ -151,7 +165,7 @@ Use **Windows Settings → Apps → Installed apps → Waffle**, or run:
 irm https://raw.githubusercontent.com/ricauts/waffle/main/uninstall.ps1 | iex
 ```
 
-Your meetings are kept unless you pass `-PurgeData`.
+Your meetings are kept unless you pass `-PurgeData`. If you connected AI apps, disconnect them in **Settings → AI** first.
 
 ## Build from source
 
